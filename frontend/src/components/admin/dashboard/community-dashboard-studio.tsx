@@ -1,299 +1,238 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import {
-  Bell,
+  Activity,
+  ArrowDownRight,
+  ArrowRight,
+  ArrowUpRight,
+  Building2,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
+  CreditCard,
+  Download,
+  Droplets,
+  Dumbbell,
+  Flame,
+  Layers,
   Mail,
+  MapPin,
+  Megaphone,
+  MessageSquare,
+  PieChart,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
+  TrendingUp,
+  UserPlus,
   Users,
+  Wrench,
+  Zap,
+  type LucideIcon,
 } from "lucide-react";
 import { useAnchoredPopover } from "@/components/ui/use-anchored-popover";
-import type { AdminDashboardData, AdminDashboardEngagementCell, AdminDashboardReportTypePoint } from "@/lib/api/dashboard";
+import {
+  EMPTY_DASHBOARD_STUDIO,
+  type AdminDashboardActivityLog,
+  type AdminDashboardAmenityUsage,
+  type AdminDashboardData,
+  type AdminDashboardEngagementCell,
+  type AdminDashboardRecentRequest,
+  type AdminDashboardReportTypePoint,
+  type AdminDashboardUpcomingEvent,
+} from "@/lib/api/dashboard";
+import { getAmenityIcon } from "@/lib/admin/amenity-display";
 import { DashboardHeroArt } from "@/components/shared/dashboard-hero-art";
 
-const COLORS = ["#1B4F8A", "#14B8A6", "#F59E0B", "#1B4F8A", "#14B8A6"];
+/* ------------------------------------------------------------------ */
+/* Palette + shared surfaces                                           */
+/* ------------------------------------------------------------------ */
 
-const STATUS_CHART_COLORS: Record<string, string> = {
-  approved: "#1B4F8A",
-  pending: "#14B8A6",
-  banned: "#F59E0B",
-  invitation_sent: "#38BDF8",
-  rejected: "#94A3B8",
-};
+const TEAL = "#14B8A6";
+const TEAL_DEEP = "#0F766E";
 
-function statusChartColor(type: string, index: number) {
-  const key = type.toLowerCase().replace(/\s+/g, "_");
-  for (const [needle, color] of Object.entries(STATUS_CHART_COLORS)) {
-    if (key.includes(needle)) return color;
-  }
-  return COLORS[index % COLORS.length];
-}
+const NAVY = "#1B4F8A";
+const AMBER = "#F59E0B";
+
+/** Categorical series: brand colours first, then deeper/lighter brand tints. */
+const SERIES = [
+  { solid: TEAL, soft: "#E6FAF6", ink: "#0F766E" },
+  { solid: NAVY, soft: "#E8F1FA", ink: NAVY },
+  { solid: AMBER, soft: "#FEF3DC", ink: "#B45309" },
+  { solid: "#0F766E", soft: "#E3F5F2", ink: "#0F766E" },
+  { solid: "#5B8FC9", soft: "#EAF1FA", ink: "#2E6BAE" },
+  { solid: "#94A3B8", soft: "#F1F5F9", ink: "#475569" },
+] as const;
+const seriesAt = (index: number) => SERIES[index % SERIES.length];
+
+/* Brand palette: teal #14B8A6 · navy #1B4F8A · amber #F59E0B, plus tints. */
 const MIX_COLOR: Record<string, string> = {
-  Amenities: "#14B8A6",
-  Maintenance: "#1B4F8A",
-  "Access & security": "#F59E0B",
-  Cleaning: "#38BDF8",
+  Amenities: TEAL,
+  Maintenance: NAVY,
+  "Access & security": AMBER,
+  Cleaning: "#5EEAD4",
   Others: "#94A3B8",
 };
-const ENGAGEMENT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-const ENGAGEMENT_BANDS = ["Morning", "Afternoon", "Evening", "Night"];
-const surface = "studio-panel relative overflow-hidden rounded-[1.35rem] border border-[#E4EEF6] bg-white";
+const MIX_FALLBACK = [TEAL, NAVY, AMBER, "#5EEAD4", "#7FA3CC", "#94A3B8"];
 
-type StudioRange = "7" | "30" | "90" | "365" | "all";
-type StudioFocus = "all" | "members" | "requests" | "notices";
-type ActivityFeed = "all" | "members" | "requests" | "notices";
-type EngageDay = (typeof ENGAGEMENT_DAYS)[number] | "all";
-const RANGE_OPTIONS: { key: StudioRange; label: string }[] = [
-  { key: "7", label: "7 days" },
-  { key: "30", label: "30 days" },
-  { key: "90", label: "90 days" },
-  { key: "365", label: "1 year" },
-  { key: "all", label: "All time" },
-];
+const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"] as const;
+const BANDS = [
+  { key: "Morning", label: "Morning", hours: "5–11 AM" },
+  { key: "Afternoon", label: "Afternoon", hours: "12–4 PM" },
+  { key: "Evening", label: "Evening", hours: "5–9 PM" },
+  { key: "Night", label: "Night", hours: "10 PM–4 AM" },
+] as const;
 
-const FOCUS_OPTIONS: { key: StudioFocus; label: string }[] = [
-  { key: "all", label: "All areas" },
-  { key: "members", label: "Members" },
-  { key: "requests", label: "Requests" },
-  { key: "notices", label: "Notices" },
-];
+const card =
+  "studio-card relative overflow-hidden rounded-[1.35rem] border border-[#E6EFF5] bg-white shadow-[0_1px_0_rgba(255,255,255,0.9)_inset,0_18px_40px_-30px_rgba(10,42,67,0.35)]";
 
-function cutoffDaysFor(range: StudioRange) {
-  if (range === "7") return 7;
-  if (range === "30") return 30;
-  if (range === "90") return 90;
-  if (range === "365") return 365;
-  return 4000;
+/* ------------------------------------------------------------------ */
+/* Small helpers                                                       */
+/* ------------------------------------------------------------------ */
+
+function greeting() {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
 }
 
-function rangeCaption(range: StudioRange) {
-  return RANGE_OPTIONS.find((option) => option.key === range)?.label ?? "All time";
+function relTime(value: string) {
+  const diff = Date.now() - new Date(value).getTime();
+  if (!Number.isFinite(diff) || diff < 60_000) return "just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} min ago`;
+  if (diff < 86_400_000) {
+    const hours = Math.floor(diff / 3_600_000);
+    return `${hours} hour${hours === 1 ? "" : "s"} ago`;
+  }
+  const days = Math.floor(diff / 86_400_000);
+  if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
+  return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
-function focusCaption(focus: StudioFocus) {
-  return FOCUS_OPTIONS.find((option) => option.key === focus)?.label ?? "All areas";
+function titleCase(value: string) {
+  return value
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\b\w/g, (char) => char.toUpperCase());
 }
 
-function StudioFilterRail({
-  range,
-  focus,
-  onRange,
-  onFocus,
-}: {
-  range: StudioRange;
-  focus: StudioFocus;
-  onRange: (value: StudioRange) => void;
-  onFocus: (value: StudioFocus) => void;
-}) {
-  return (
-    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-      <p className="text-[11px] leading-relaxed text-slate-500">
-        <span className="font-semibold text-[#0A2A43]">Viewing</span>{" "}
-        <span className="tabular-nums text-[#1B4F8A]">{rangeCaption(range)}</span>
-        {focus !== "all" ? (
-          <>
-            {" · "}
-            <span className="text-[#0F766E]">{focusCaption(focus)}</span>
-          </>
-        ) : null}
-        {" — "}
-        charts and lists below follow this selection.
-      </p>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="w-12 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Period</span>
-          <div
-            className="inline-flex max-w-full flex-wrap rounded-full border border-white/80 bg-white/90 p-0.5 shadow-[0_8px_24px_-18px_rgba(10,42,67,0.45)] backdrop-blur-sm"
-            role="group"
-            aria-label="Date range"
-          >
-            {RANGE_OPTIONS.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onRange(key)}
-                className={`h-7 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${
-                  range === key ? "bg-[#1B4F8A] text-white" : "text-slate-500 hover:bg-[#F8FBFD] hover:text-[#0A2A43]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-        <span className="hidden h-8 w-px bg-[#E3EDF5] sm:block" aria-hidden />
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="w-12 text-[10px] font-bold uppercase tracking-[0.14em] text-slate-400">Focus</span>
-          <div
-            className="inline-flex max-w-full flex-wrap rounded-full border border-white/80 bg-white/90 p-0.5 shadow-[0_8px_24px_-18px_rgba(10,42,67,0.45)] backdrop-blur-sm"
-            role="group"
-            aria-label="Focus area"
-          >
-            {FOCUS_OPTIONS.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onFocus(key)}
-                className={`h-7 rounded-full px-2.5 text-[11px] font-semibold transition-colors ${
-                  focus === key ? "bg-[#0F766E] text-white" : "text-slate-500 hover:bg-[#F8FBFD] hover:text-[#0A2A43]"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
+function wholePercents(counts: number[]) {
+  const total = counts.reduce((sum, count) => sum + count, 0);
+  if (total <= 0) return counts.map(() => 0);
+  const exact = counts.map((count) => (count / total) * 100);
+  const shares = exact.map((value) => Math.floor(value));
+  const left = 100 - shares.reduce((sum, value) => sum + value, 0);
+  const order = exact
+    .map((value, index) => ({ index, fraction: value - shares[index] }))
+    .sort((a, b) => b.fraction - a.fraction);
+  for (let step = 0; step < left; step += 1) shares[order[step % order.length].index] += 1;
+  return shares;
 }
 
-function ActiveViewChip({
-  range,
-  focus,
-  mode = "both",
-  className = "",
-}: {
-  range: StudioRange;
-  focus: StudioFocus;
-  mode?: "both" | "range" | "focus";
-  className?: string;
-}) {
-  return (
-    <div className={`inline-flex flex-wrap items-center gap-1.5 ${className}`.trim()}>
-      <span className="sr-only">Filtered by</span>
-      {(mode === "both" || mode === "range") && (
-        <span className="rounded-full border border-[#E3EDF5] bg-[#F8FBFD] px-2 py-0.5 text-[10px] font-semibold text-[#1B4F8A]">
-          {rangeCaption(range)}
-        </span>
-      )}
-      {(mode === "both" || mode === "focus") && focus !== "all" ? (
-        <span className="rounded-full border border-[#D7F3EE] bg-[#F0FDFA] px-2 py-0.5 text-[10px] font-semibold text-[#0F766E]">
-          {focusCaption(focus)}
-        </span>
-      ) : null}
-    </div>
-  );
+/** Rounded axis ceiling with 5 evenly spaced ticks (0 included). */
+function niceAxis(peak: number) {
+  if (peak <= 4) return { max: 4, ticks: [0, 1, 2, 3, 4] };
+  const rough = peak / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * magnitude).find((s) => s >= rough) ?? rough;
+  const nice = Math.ceil(step);
+  return { max: nice * 4, ticks: [0, nice, nice * 2, nice * 3, nice * 4] };
 }
 
-function growthSliceCount(range: StudioRange) {
-  if (range === "7") return 2;
-  if (range === "30") return 3;
-  if (range === "90") return 5;
-  if (range === "365") return 12;
-  return 0;
+/** Catmull-Rom → cubic bezier smooth path through points. */
+function smoothPath(points: [number, number][]) {
+  if (points.length === 0) return "";
+  if (points.length === 1) return `M ${points[0][0]} ${points[0][1]}`;
+  let d = `M ${points[0][0]} ${points[0][1]}`;
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const p0 = points[i - 1] ?? points[i];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2] ?? p2;
+    const t = 0.18;
+    const c1x = p1[0] + (p2[0] - p0[0]) * t;
+    const c1y = p1[1] + (p2[1] - p0[1]) * t;
+    const c2x = p2[0] - (p3[0] - p1[0]) * t;
+    const c2y = p2[1] - (p3[1] - p1[1]) * t;
+    d += ` C ${c1x} ${c1y}, ${c2x} ${c2y}, ${p2[0]} ${p2[1]}`;
+  }
+  return d;
 }
 
-function CardControlStrip({ children, className = "" }: { children: ReactNode; className?: string }) {
-  return (
-    <div
-      className={`flex flex-wrap items-center gap-x-2 gap-y-2 rounded-[14px] bg-gradient-to-b from-[#FAFCFE] to-[#F4F8FB] px-2 py-1.5 ring-1 ring-inset ring-[#E5EDF5] ${className}`.trim()}
-    >
-      {children}
-    </div>
-  );
+function downloadCsv(filename: string, rows: (string | number)[][]) {
+  const escape = (cell: string | number) => {
+    const text = String(cell ?? "");
+    return /[",\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
+  const blob = new Blob([rows.map((row) => row.map(escape).join(",")).join("\n")], {
+    type: "text/csv;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function ControlGroup({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-      <span className="select-none px-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">{label}</span>
-      {children}
-    </div>
-  );
-}
+/* ------------------------------------------------------------------ */
+/* Primitives                                                          */
+/* ------------------------------------------------------------------ */
 
-function ControlDivider() {
-  return <span className="hidden h-6 w-px shrink-0 bg-[#DCE6EF] sm:block" aria-hidden />;
-}
-
-function FilterChip({
-  active,
-  onClick,
-  children,
-  tone = "blue",
-}: {
-  active: boolean;
-  onClick: () => void;
-  children: ReactNode;
-  tone?: "blue" | "teal";
-}) {
-  const activeClass =
-    tone === "teal"
-      ? "bg-[#0F766E] text-white shadow-[0_1px_2px_rgba(15,118,110,0.28)] ring-1 ring-[#0D9488]/40"
-      : "bg-[#1B4F8A] text-white shadow-[0_1px_2px_rgba(27,79,138,0.28)] ring-1 ring-[#2563EB]/25";
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`h-7 max-w-full truncate rounded-lg px-2.5 text-[10px] font-semibold tracking-[0.02em] transition-all duration-200 ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B4F8A]/30 ${
-        active
-          ? activeClass
-          : "bg-white/80 text-slate-600 shadow-[inset_0_0_0_1px_#E3EDF5] hover:bg-white hover:text-[#0A2A43] hover:shadow-[inset_0_0_0_1px_#CBD5E1]"
-      }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function StudioDropdown<T extends string>({
+function Dropdown<T extends string>({
   value,
   onChange,
   options,
-  "aria-label": ariaLabel,
-  minWidth = 156,
+  ariaLabel,
+  icon: Icon,
+  compact = false,
 }: {
   value: T;
   onChange: (value: T) => void;
   options: { key: T; label: string }[];
-  "aria-label": string;
-  minWidth?: number;
+  ariaLabel: string;
+  icon?: LucideIcon;
+  compact?: boolean;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  const [mounted, setMounted] = useState(false);
   const selected = options.find((option) => option.key === value);
-
-  const { style: popoverStyle, placement, ready } = useAnchoredPopover(open, triggerRef, {
+  const { style, placement, ready } = useAnchoredPopover(open, triggerRef, {
     popoverRef,
-    width: Math.max(minWidth, 168),
-    align: "left",
+    width: 184,
+    align: "right",
     gap: 8,
   });
 
-  useEffect(() => setMounted(true), []);
-
   useEffect(() => {
     if (!open) return;
-    const onMouseDown = (event: MouseEvent) => {
+    const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (wrapRef.current?.contains(target)) return;
-      if (popoverRef.current?.contains(target)) return;
+      if (wrapRef.current?.contains(target) || popoverRef.current?.contains(target)) return;
       setOpen(false);
     };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    document.addEventListener("mousedown", onMouseDown);
-    document.addEventListener("keydown", onKeyDown);
+    const onKey = (event: KeyboardEvent) => event.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
     return () => {
-      document.removeEventListener("mousedown", onMouseDown);
-      document.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
     };
   }, [open]);
 
   return (
-    <div ref={wrapRef} className="relative inline-flex max-w-full">
+    <div ref={wrapRef} className="relative inline-flex">
       <button
         ref={triggerRef}
         type="button"
@@ -301,50 +240,46 @@ function StudioDropdown<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((current) => !current)}
-        className={`inline-flex h-7 max-w-[11rem] items-center gap-1.5 rounded-lg bg-white px-2.5 text-left text-[11px] font-semibold text-[#0A2A43] shadow-[inset_0_0_0_1px_#E3EDF5] transition-all duration-200 ease-out hover:shadow-[inset_0_0_0_1px_#CBD5E1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B4F8A]/25 ${
-          open ? "shadow-[inset_0_0_0_1px_#94A3B8] ring-2 ring-[#1B4F8A]/10" : ""
-        }`}
+        className={`inline-flex items-center gap-1.5 rounded-full border bg-white font-semibold text-[#0A2A43] transition-all duration-200 hover:border-[#BFE9E2] hover:shadow-[0_6px_16px_-12px_rgba(15,118,110,0.7)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6]/35 ${
+          compact ? "h-7 px-2.5 text-[11px]" : "h-9 px-3.5 text-[12px]"
+        } ${open ? "border-[#99E3D8] ring-2 ring-[#14B8A6]/15" : "border-[#E3ECF3]"}`}
       >
-        <span className="min-w-0 flex-1 truncate">{selected?.label ?? "Choose"}</span>
+        {Icon ? <Icon className="h-3.5 w-3.5 text-[#0F766E]" strokeWidth={2.2} aria-hidden /> : null}
+        <span className="whitespace-nowrap">{selected?.label}</span>
         <ChevronDown
-          className={`h-3.5 w-3.5 shrink-0 text-slate-400 transition-transform duration-200 ${open ? "rotate-180 text-[#1B4F8A]" : ""}`}
-          strokeWidth={2.25}
+          className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`}
+          strokeWidth={2.4}
           aria-hidden
         />
       </button>
-
-      {open && mounted && ready
+      {open && ready && typeof document !== "undefined"
         ? createPortal(
             <div
               ref={popoverRef}
               role="listbox"
               aria-label={ariaLabel}
-              className="overflow-hidden rounded-xl border border-[#E3EDF5] bg-white p-1 shadow-[0_12px_40px_-8px_rgba(15,42,67,0.18)] ring-1 ring-slate-200/60"
               data-placement={placement}
-              style={{ ...popoverStyle, zIndex: 350 }}
+              style={{ ...style, zIndex: 350 }}
+              className="overflow-hidden rounded-2xl border border-[#E3ECF3] bg-white p-1.5 shadow-[0_18px_44px_-14px_rgba(10,42,67,0.28)]"
             >
               {options.map((option) => {
-                const isSelected = option.key === value;
+                const active = option.key === value;
                 return (
                   <button
                     key={option.key}
                     type="button"
                     role="option"
-                    aria-selected={isSelected}
+                    aria-selected={active}
                     onClick={() => {
                       onChange(option.key);
                       setOpen(false);
                     }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12px] font-medium transition-colors duration-150 ${
-                      isSelected
-                        ? "bg-[#E8F1FA] text-[#1B4F8A]"
-                        : "text-slate-600 hover:bg-[#F8FBFD] hover:text-[#0A2A43]"
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-[12px] font-medium transition-colors ${
+                      active ? "bg-[#ECFDF9] text-[#0F766E]" : "text-slate-600 hover:bg-[#F6FAFC] hover:text-[#0A2A43]"
                     }`}
                   >
-                    <span className="grid h-4 w-4 place-items-center">
-                      {isSelected ? <Check className="h-3.5 w-3.5 text-[#1B4F8A]" strokeWidth={2.5} aria-hidden /> : null}
-                    </span>
-                    <span className="min-w-0 truncate">{option.label}</span>
+                    {option.label}
+                    {active ? <Check className="h-3.5 w-3.5" strokeWidth={2.6} aria-hidden /> : null}
                   </button>
                 );
               })}
@@ -356,721 +291,1587 @@ function StudioDropdown<T extends string>({
   );
 }
 
-function PeriodSelect({
-  value,
-  onChange,
-  options,
-  "aria-label": ariaLabel = "Date range",
+function CardHeader({
+  icon: Icon,
+  title,
+  subtitle,
+  action,
 }: {
-  value: StudioRange;
-  onChange: (value: StudioRange) => void;
-  options?: StudioRange[];
-  "aria-label"?: string;
+  icon: LucideIcon;
+  title: string;
+  subtitle?: string;
+  action?: ReactNode;
 }) {
-  const keys = options ?? RANGE_OPTIONS.map((option) => option.key);
-  const dropdownOptions = keys.map((key) => ({ key, label: rangeCaption(key) }));
   return (
-    <StudioDropdown value={value} onChange={onChange} options={dropdownOptions} aria-label={ariaLabel} minWidth={148} />
-  );
-}
-
-function wholePercents(counts: number[]) {
-  const total = counts.reduce((sum, count) => sum + count, 0);
-  if (total <= 0) return counts.map(() => 0);
-  const exact = counts.map((count) => (count / total) * 100);
-  const floors = exact.map((value) => Math.floor(value));
-  let left = 100 - floors.reduce((sum, value) => sum + value, 0);
-  const order = exact
-    .map((value, index) => ({ index, fraction: value - floors[index] }))
-    .sort((a, b) => b.fraction - a.fraction);
-  const shares = [...floors];
-  for (let step = 0; step < left; step += 1) shares[order[step % order.length].index] += 1;
-  return shares;
-}
-
-function heatColor(amount: number) {
-  const stops: [number, number, number][] = [[213, 245, 240], [45, 212, 191], [15, 118, 110]];
-  const scaled = Math.min(1, Math.max(0, amount)) * (stops.length - 1);
-  const index = Math.min(stops.length - 2, Math.floor(scaled));
-  const blend = scaled - index;
-  const channel = stops[index].map((value, slot) => Math.round(value + (stops[index + 1][slot] - value) * blend));
-  return `rgb(${channel.join(", ")})`;
-}
-
-type ChartPoint = { month: string; count: number };
-
-function MemberGrowthChart({ data }: { data: ChartPoint[] }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const peak = Math.max(...data.map((point) => point.count), 1);
-  const joined = data.reduce((sum, point) => sum + point.count, 0);
-  const busiest = data.reduce((best, point) => (point.count > best.count ? point : best), data[0]);
-
-  return (
-    <div className="studio-canvas relative flex h-56 flex-col px-3 pb-2.5 pt-3 sm:h-60">
-      <div className="studio-canvas__grid pointer-events-none absolute inset-0" aria-hidden />
-      <div className="relative flex min-h-0 flex-1 items-end gap-1.5 sm:gap-2" role="img" aria-label="New residents by month">
-        {data.map((point, index) => {
-          const share = point.count / peak;
-          const active = hover === index;
-          const quiet = point.count === 0;
-          const bar = quiet ? 0 : Math.max(share * 78, 10);
-          return (
-            <button
-              key={point.month}
-              type="button"
-              onMouseEnter={() => setHover(index)}
-              onMouseLeave={() => setHover(null)}
-              className="flex h-full min-w-0 flex-1 flex-col items-center focus-visible:outline-none"
-            >
-              <span className="relative w-full flex-1">
-                <span
-                  className="absolute inset-x-[22%] bottom-0 rounded-t-[0.85rem] transition-all duration-500 ease-out sm:inset-x-[26%]"
-                  style={{
-                    height: quiet ? "3px" : `${bar}%`,
-                    background: quiet
-                      ? "#E2E8F0"
-                      : "linear-gradient(180deg, #5EEAD4 0%, #0F766E 42%, #1B4F8A 100%)",
-                    opacity: hover != null && !active ? 0.38 : 1,
-                    boxShadow: active ? "0 10px 18px -12px rgba(15,118,110,0.85)" : undefined,
-                  }}
-                />
-                {!quiet ? (
-                  <span
-                    className="absolute left-1/2 -translate-x-1/2 text-[11px] font-bold tabular-nums text-[#0A2A43]"
-                    style={{ bottom: `calc(${bar}% + 6px)` }}
-                  >
-                    {point.count}
-                  </span>
-                ) : null}
-              </span>
-              <span className={`mt-2 text-[10px] font-semibold ${active ? "text-[#0F766E]" : "text-slate-400"}`}>
-                {point.month.split(" ")[0]}
-              </span>
-            </button>
-          );
-        })}
+    <div className="flex items-start justify-between gap-3">
+      <div className="flex min-w-0 items-start gap-3">
+        <span className="mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#ECFDF9] to-[#E0F5FF] text-[#0F766E] ring-1 ring-inset ring-[#D3F2EC]">
+          <Icon className="h-[18px] w-[18px]" strokeWidth={2.1} aria-hidden />
+        </span>
+        <div className="min-w-0">
+          <h3 className="text-[15px] font-semibold leading-tight tracking-[-0.01em] text-[#0A2A43]">{title}</h3>
+          {subtitle ? <p className="mt-0.5 text-[12px] leading-snug text-slate-500">{subtitle}</p> : null}
+        </div>
       </div>
-      <p className="relative mt-2 text-center text-[10px] font-semibold text-slate-400">
-        <span className="tabular-nums text-[#0A2A43]">{joined}</span> joined
-        {busiest && busiest.count > 0 ? (
-          <>
-            {" · peak "}
-            <span className="text-[#0F766E]">{busiest.month.split(" ")[0]}</span>
-          </>
-        ) : null}
-      </p>
+      {action ? <div className="shrink-0">{action}</div> : null}
     </div>
   );
 }
 
-function arcPath(cx: number, cy: number, radius: number, start: number, end: number) {
-  const x1 = cx + radius * Math.cos(start);
-  const y1 = cy + radius * Math.sin(start);
-  const x2 = cx + radius * Math.cos(end);
-  const y2 = cy + radius * Math.sin(end);
-  const large = end - start > Math.PI ? 1 : 0;
-  return `M ${x1} ${y1} A ${radius} ${radius} 0 ${large} 1 ${x2} ${y2}`;
-}
-
-function PremiumDonut({ slices }: { slices: { type: string; count: number }[] }) {
-  const total = slices.reduce((sum, item) => sum + item.count, 0);
-  const cx = 80;
-  const cy = 80;
-  const radius = 58;
-  const gap = slices.length > 1 ? 0.07 : 0;
-  let cursor = -Math.PI / 2;
-  const arcs = slices.map((item, index) => {
-    const sweep = total > 0 ? (item.count / total) * Math.PI * 2 : 0;
-    const span = Math.min(sweep, Math.max(sweep - gap, 0.05));
-    const start = cursor + (sweep - span) / 2;
-    const end = start + span;
-    cursor += sweep;
-    return { ...item, index, d: arcPath(cx, cy, radius, start, end) };
-  });
-
+function EmptyState({ icon: Icon, title, hint }: { icon: LucideIcon; title: string; hint: string }) {
   return (
-    <svg viewBox="0 0 160 160" className="h-full w-full" role="img" aria-label="Member status">
-      <circle cx={cx} cy={cy} r={radius} fill="none" stroke="#EEF3F8" strokeWidth="13" />
-      {arcs.map((arc) => (
-        <path
-          key={arc.type}
-          d={arc.d}
-          fill="none"
-          stroke={statusChartColor(arc.type, arc.index)}
-          strokeWidth="13"
-          strokeLinecap="butt"
-        />
-      ))}
-    </svg>
+    <div className="flex flex-1 flex-col items-center justify-center gap-2 py-8 text-center">
+      <span className="grid h-11 w-11 place-items-center rounded-2xl bg-[#F3F8FB] text-slate-400 ring-1 ring-inset ring-[#E6EFF5]">
+        <Icon className="h-5 w-5" strokeWidth={1.9} aria-hidden />
+      </span>
+      <p className="text-[13px] font-semibold text-[#0A2A43]">{title}</p>
+      <p className="max-w-[16rem] text-[12px] leading-snug text-slate-400">{hint}</p>
+    </div>
   );
 }
 
-function PremiumBars({ items }: { items: { name: string; value: number }[] }) {
-  const peak = Math.max(...items.map((item) => item.value), 1);
+function DeltaPill({ value, suffix = "", neutralLabel }: { value: number; suffix?: string; neutralLabel?: string }) {
+  if (value === 0) {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400">
+        <ArrowRight className="h-3 w-3" strokeWidth={2.6} aria-hidden />
+        {neutralLabel ?? `0${suffix}`}
+      </span>
+    );
+  }
+  const up = value > 0;
+  const Icon = up ? ArrowUpRight : ArrowDownRight;
   return (
-    <ul className="mt-4 space-y-3">
-      {items.map((item, index) => {
-        const width = Math.max(8, Math.round((item.value / peak) * 100));
-        const color = COLORS[index % COLORS.length];
-        return (
-          <li key={item.name}>
-            <div className="mb-1 flex items-baseline justify-between gap-3">
-              <span className="text-[12px] font-semibold text-[#0A2A43]">{item.name}</span>
-              <span className="text-[12px] font-bold tabular-nums text-[#0A2A43]">{item.value}</span>
-            </div>
-            <div className="h-2.5 overflow-hidden rounded-full bg-[#F1F5F9]">
-              <div
-                className="h-full rounded-full transition-[width] duration-700 ease-out"
-                style={{
-                  width: `${width}%`,
-                  background: `linear-gradient(90deg, ${color}, color-mix(in srgb, ${color} 55%, #14b8a6))`,
-                }}
-              />
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <span className={`inline-flex items-center gap-0.5 text-[11px] font-bold ${up ? "text-[#0F9F8A]" : "text-rose-500"}`}>
+      <Icon className="h-3.5 w-3.5" strokeWidth={2.6} aria-hidden />
+      {up ? "+" : ""}
+      {value}
+      {suffix}
+    </span>
   );
 }
 
-function InsightsCardShell({
-  title,
-  subtitle,
-  badge,
-  badgeTone,
-  viewChip,
-  children,
+/* ------------------------------------------------------------------ */
+/* Hero                                                                */
+/* ------------------------------------------------------------------ */
+
+function Hero({
+  adminName,
+  community,
+  units,
+  residents,
 }: {
-  title: string;
-  subtitle: string;
-  badge: string;
-  badgeTone: "teal" | "blue";
-  viewChip?: ReactNode;
-  children: ReactNode;
+  adminName: string;
+  community: string;
+  units: number;
+  residents: number;
 }) {
-  const badgeClass = badgeTone === "teal"
-    ? "bg-[#F0FDFA] text-[#0F766E]"
-    : "bg-[#E8F1FA] text-[#1B4F8A]";
   return (
-    <section className={`${surface} flex h-full min-h-[18.5rem] flex-col p-4`}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-[13px] font-semibold leading-tight tracking-tight text-[#0A2A43]">{title}</h3>
-          <p className="mt-0.5 text-[11px] leading-snug text-slate-400">{subtitle}</p>
-          {viewChip ? <div className="mt-1.5">{viewChip}</div> : null}
+    <section className="studio-hero relative isolate overflow-hidden rounded-[1.75rem] border border-[#D5F1EC] sm:pr-[min(42vw,18rem)] lg:pr-[25rem]">
+      <svg className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-24 w-full" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden>
+        <path d="M0 80 C 220 30, 420 120, 640 70 S 1020 20, 1200 60 L1200 120 L0 120 Z" fill="rgba(20,184,166,0.10)" />
+        <path d="M0 100 C 260 60, 520 128, 780 92 S 1080 70, 1200 88 L1200 120 L0 120 Z" fill="rgba(56,189,248,0.10)" />
+      </svg>
+      <DashboardHeroArt tone="community" size="tall" bleedTop fit="hero" className="!bottom-0 max-sm:!hidden lg:right-3" />
+      <div className="relative z-10 px-5 py-6 sm:px-8 sm:py-7">
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-slate-600">
+          {greeting()}, {adminName}
+          <span className="studio-wave inline-block origin-[70%_70%]" aria-hidden>
+            👋
+          </span>
+        </p>
+        <div className="mt-2 flex items-center gap-3">
+          <span className="h-9 w-[5px] shrink-0 rounded-full bg-gradient-to-b from-[#2DD4BF] to-[#0F766E]" aria-hidden />
+          <h2 className="truncate text-[1.65rem] font-bold leading-tight tracking-[-0.025em] text-[#0A2A43] sm:text-[2.1rem]">
+            {community}
+          </h2>
         </div>
-        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold leading-none ${badgeClass}`}>{badge}</span>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] font-medium text-[#33536B]">
+          <span className="inline-flex items-center gap-1.5">
+            <Building2 className="h-4 w-4 text-[#0F766E]" strokeWidth={2} aria-hidden />
+            <span className="font-semibold tabular-nums text-[#0A2A43]">{units}</span> Units
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <Users className="h-4 w-4 text-[#0F766E]" strokeWidth={2} aria-hidden />
+            <span className="font-semibold tabular-nums text-[#0A2A43]">{residents}</span> Residents
+          </span>
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/70 px-2.5 py-1 ring-1 ring-inset ring-[#CFEFE9]">
+            <span className="relative flex h-2 w-2">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
+              <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+            </span>
+            Active community
+          </span>
+        </div>
       </div>
-      <div className="mt-3 flex min-h-0 flex-1 flex-col">{children}</div>
     </section>
   );
 }
 
-function InsightsMetricRow({ value, caption, aside }: { value: number | string; caption: string; aside: ReactNode }) {
+/* ------------------------------------------------------------------ */
+/* Toolbar                                                             */
+/* ------------------------------------------------------------------ */
+
+const SECTIONS = [
+  { id: "studio-members", label: "Members", icon: Users },
+  { id: "studio-requests", label: "Requests", icon: Wrench },
+  { id: "studio-amenities", label: "Amenities", icon: Dumbbell },
+  { id: "studio-activity", label: "Activity", icon: Activity },
+] as const;
+
+function Toolbar({ generatedAt, onExport }: { generatedAt: string; onExport: () => void }) {
   return (
-    <div className="flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <p className="text-xl font-semibold leading-none tabular-nums tracking-tight text-[#0A2A43]">{value}</p>
-        <p className="mt-1 text-[11px] text-slate-400">{caption}</p>
+    <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+      <nav aria-label="Dashboard sections" className="-mx-1 flex items-center gap-2 overflow-x-auto px-1 pb-0.5 [scrollbar-width:none]">
+        <span className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[#E3ECF3] bg-white px-3.5 text-[12px] font-semibold text-[#0A2A43]">
+          <Layers className="h-3.5 w-3.5 text-[#0F766E]" strokeWidth={2.2} aria-hidden />
+          Jump to
+        </span>
+        <span className="h-5 w-px shrink-0 bg-[#E3ECF3]" aria-hidden />
+        {SECTIONS.map(({ id, label, icon: Icon }) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            onClick={(event) => {
+              const target = document.getElementById(id);
+              if (!target) return;
+              event.preventDefault();
+              target.scrollIntoView({ behavior: "smooth", block: "start" });
+              target.classList.remove("studio-flash");
+              void target.offsetWidth;
+              target.classList.add("studio-flash");
+            }}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full border border-[#E3ECF3] bg-white px-3.5 text-[12px] font-semibold text-slate-600 transition-all duration-200 hover:-translate-y-px hover:border-[#BFE9E2] hover:text-[#0A2A43] hover:shadow-[0_8px_18px_-14px_rgba(15,118,110,0.8)]"
+          >
+            <Icon className="h-3.5 w-3.5 text-slate-400" strokeWidth={2.2} aria-hidden />
+            {label}
+          </a>
+        ))}
+      </nav>
+      <div className="flex shrink-0 items-center gap-2.5">
+        <span className="hidden items-center gap-1.5 text-[11.5px] font-medium text-slate-400 sm:inline-flex">
+          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden />
+          Updated {relTime(generatedAt)}
+        </span>
+        <button
+          type="button"
+          onClick={onExport}
+          className="inline-flex h-9 items-center gap-2 rounded-full bg-gradient-to-r from-[#14B8A6] to-[#0F766E] px-4 text-[12.5px] font-semibold text-white shadow-[0_10px_22px_-12px_rgba(15,118,110,0.9)] transition-all duration-200 hover:-translate-y-px hover:shadow-[0_14px_26px_-12px_rgba(15,118,110,0.95)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6]/40 focus-visible:ring-offset-2"
+        >
+          <Download className="h-4 w-4" strokeWidth={2.3} aria-hidden />
+          Export
+        </button>
       </div>
-      <div className="w-[10.5rem] shrink-0 pt-0.5 text-right text-[11px] leading-snug text-slate-500">{aside}</div>
     </div>
   );
 }
 
-/** Shared height under the metric row so both insight cards line up. */
-const INSIGHTS_BAND_H = "h-2";
+/* ------------------------------------------------------------------ */
+/* KPI cards                                                           */
+/* ------------------------------------------------------------------ */
 
-function RequestMixCard({
-  items,
-  viewChip,
-}: {
-  items: AdminDashboardReportTypePoint[];
-  viewChip: ReactNode;
-}) {
-  const slices = items.filter((item) => item.count > 0);
-  const total = slices.reduce((sum, item) => sum + item.count, 0);
-  const shares = wholePercents(slices.map((item) => item.count));
-  const top = slices[0];
-  const peak = slices.reduce((max, item) => Math.max(max, item.count), 0);
-
+function MiniBars({ values, labels, accent }: { values: number[]; labels: string[]; accent: string }) {
+  const peak = Math.max(...values, 1);
+  const last = values.length - 1;
   return (
-    <InsightsCardShell
-      title="Requests by type"
-      subtitle="Bills, amenities, and reports"
-      badge="Mix"
-      badgeTone="teal"
-      viewChip={viewChip}
-    >
-      {total === 0 ? (
-        <p className="text-sm text-slate-400">No requests to split yet.</p>
-      ) : (
-        <>
-          <InsightsMetricRow
-            value={total}
-            caption="requests on record"
-            aside={
-              top ? (
-                <>
-                  Leading <span className="font-semibold text-[#0F766E]">{top.type}</span>
-                  {" · "}
-                  <span className="font-semibold tabular-nums text-[#0A2A43]">{shares[0]}%</span>
-                </>
-              ) : (
-                "—"
-              )
-            }
-          />
-          <div
-            className={`mt-3 flex ${INSIGHTS_BAND_H} overflow-hidden rounded-full bg-[#EEF2F6]`}
-            role="img"
-            aria-label="Request mix by type"
-          >
-            {slices.map((item, index) => (
-              <span
-                key={item.type}
-                title={`${item.type}: ${item.count}`}
-                className="h-full"
-                style={{
-                  width: `${shares[index]}%`,
-                  background: MIX_COLOR[item.type] ?? "#94A3B8",
-                  minWidth: item.count > 0 ? 3 : 0,
-                }}
-              />
-            ))}
-          </div>
-          <ul className="mt-3 flex min-h-0 flex-1 flex-col justify-center gap-[0.45rem]">
-            {slices.map((item, index) => {
-              const color = MIX_COLOR[item.type] ?? "#94A3B8";
-              const width = peak > 0 ? Math.round((item.count / peak) * 100) : 0;
-              return (
-                <li
-                  key={item.type}
-                  className="grid grid-cols-[7.25rem_minmax(0,1fr)_2.75rem] items-center gap-x-2.5"
-                >
-                  <span className="truncate text-right text-[11px] font-medium text-slate-500">{item.type}</span>
-                  <div className="h-2 overflow-hidden rounded-full bg-[#F4F7FB]">
-                    <div
-                      className="h-full rounded-full transition-[width] duration-300"
-                      style={{ width: `${Math.max(width, item.count > 0 ? 4 : 0)}%`, background: color }}
-                    />
-                  </div>
-                  <span className="text-right text-[11px] font-semibold tabular-nums text-[#0A2A43]">{shares[index]}%</span>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
-    </InsightsCardShell>
+    <div className="flex h-[3.9rem] w-full flex-col">
+      <div className="flex min-h-0 flex-1 items-end gap-[5px]" aria-hidden>
+        {values.map((value, index) => (
+          <span key={index} className="relative flex h-full flex-1 items-end">
+            <span
+              className="studio-bar block w-full rounded-[5px]"
+              style={{
+                height: value === 0 ? "4px" : `${Math.max((value / peak) * 100, 14)}%`,
+                background: value === 0 ? "#E7EEF3" : index === last ? accent : `color-mix(in srgb, ${accent} 38%, white)`,
+                animationDelay: `${index * 50}ms`,
+              }}
+            />
+          </span>
+        ))}
+      </div>
+      <div className="mt-1.5 flex justify-between text-[9.5px] font-semibold uppercase tracking-wide text-slate-400">
+        <span>{labels[0]}</span>
+        <span>{labels[last]}</span>
+      </div>
+    </div>
   );
 }
 
-function EngagementCard({ cells, viewChip }: { cells: AdminDashboardEngagementCell[]; viewChip: ReactNode }) {
-  const [highlightDay, setHighlightDay] = useState<EngageDay>("all");
+function MiniRing({ pct, accent, caption }: { pct: number; accent: string; caption: string }) {
+  const radius = 23;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.min(100, Math.max(0, pct));
+  const label = clamped > 0 && clamped < 1 ? "<1%" : `${Math.round(clamped)}%`;
+  return (
+    <div className="flex items-center gap-2.5">
+      <div className="relative h-[3.6rem] w-[3.6rem] shrink-0">
+        <svg viewBox="0 0 60 60" className="h-full w-full -rotate-90" aria-hidden>
+          <circle cx="30" cy="30" r={radius} fill="none" stroke="#EEF3F7" strokeWidth="6.5" />
+          <circle
+            cx="30"
+            cy="30"
+            r={radius}
+            fill="none"
+            stroke={accent}
+            strokeWidth="6.5"
+            strokeLinecap="round"
+            strokeDasharray={`${clamped === 0 ? 0 : Math.max((clamped / 100) * circumference, 3)} ${circumference}`}
+            className="transition-all duration-700"
+          />
+        </svg>
+        <span className="absolute inset-0 grid place-items-center text-[11px] font-bold tabular-nums text-[#0A2A43]">{label}</span>
+      </div>
+      <span className="max-w-[4rem] text-[10.5px] font-medium leading-tight text-slate-400 xl:hidden 2xl:block">{caption}</span>
+    </div>
+  );
+}
+
+function MiniBreakdown({ parts }: { parts: { label: string; value: number; color: string }[] }) {
+  const total = parts.reduce((sum, part) => sum + part.value, 0);
+  const shown = parts.filter((part) => part.value > 0);
+  if (total === 0) {
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[10.5px] font-semibold text-emerald-700 ring-1 ring-inset ring-emerald-100">
+        <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
+        Inbox zero
+      </span>
+    );
+  }
+  return (
+    <div className="w-full">
+      <div className="flex h-2 w-full gap-[3px] overflow-hidden rounded-full" aria-hidden>
+        {shown.map((part) => (
+          <span key={part.label} className="h-full rounded-full" style={{ flexGrow: part.value, background: part.color }} />
+        ))}
+      </div>
+      <ul className="mt-2 space-y-0.5">
+        {shown.slice(0, 3).map((part) => (
+          <li key={part.label} className="flex items-center gap-1.5 text-[10.5px] font-medium text-slate-500">
+            <span className="h-1.5 w-1.5 rounded-full" style={{ background: part.color }} />
+            <span className="flex-1 truncate">{part.label}</span>
+            <span className="font-bold tabular-nums text-[#0A2A43]">{part.value}</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  caption,
+  icon: Icon,
+  accent,
+  wash,
+  href,
+  visual,
+  alert = false,
+}: {
+  label: string;
+  value: number;
+  caption: ReactNode;
+  icon: LucideIcon;
+  accent: string;
+  wash: string;
+  href: string;
+  visual: ReactNode;
+  alert?: boolean;
+}) {
+  return (
+    <Link
+      href={href}
+      className={`${card} group flex min-h-[8.75rem] flex-col p-4 transition-all duration-300 hover:-translate-y-0.5 hover:shadow-[0_26px_48px_-30px_rgba(10,42,67,0.5)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6]/35 sm:p-[1.1rem]`}
+    >
+      <span
+        className="absolute inset-y-4 left-0 w-[3px] rounded-r-full opacity-70 transition-all duration-300 group-hover:inset-y-3 group-hover:opacity-100"
+        style={{ background: accent }}
+        aria-hidden
+      />
+      <div className="flex items-center gap-2.5 pr-5">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl transition-transform duration-300 group-hover:rotate-[-6deg] group-hover:scale-105" style={{ background: wash, color: accent }}>
+          <Icon className="h-[18px] w-[18px]" strokeWidth={2.1} aria-hidden />
+        </span>
+        <p className="min-w-0 text-[12.5px] font-semibold leading-tight text-[#33536B]">{label}</p>
+      </div>
+      <div className="mt-3 flex flex-1 items-end justify-between gap-3">
+        <div className="flex min-w-0 flex-col self-stretch">
+          <p className="flex items-center gap-2 text-[2rem] font-bold leading-none tracking-[-0.035em] tabular-nums text-[#0A2A43]">
+            {value}
+            {alert ? (
+              <span className="relative flex h-2.5 w-2.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full opacity-50" style={{ background: accent }} />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full" style={{ background: accent }} />
+              </span>
+            ) : null}
+          </p>
+          <div className="mt-auto pt-2.5">{caption}</div>
+        </div>
+        <div className="flex w-[6.5rem] shrink-0 items-end justify-end xl:w-[5.75rem] 2xl:w-[7.5rem]">{visual}</div>
+      </div>
+      <ArrowUpRight
+        className="absolute right-3 top-3 h-4 w-4 opacity-0 transition-all duration-300 group-hover:opacity-100"
+        style={{ color: accent }}
+        aria-hidden
+      />
+    </Link>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Member growth (smooth area chart)                                   */
+/* ------------------------------------------------------------------ */
+
+function MemberGrowthChart({ points, quiet = false }: { points: { month: string; count: number }[]; quiet?: boolean }) {
+  const gradientId = useId();
+  const [hover, setHover] = useState<number | null>(null);
+  const width = 560;
+  const height = 210;
+  const pad = { top: 18, right: 18, bottom: 28, left: 32 };
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const axis = niceAxis(Math.max(...points.map((p) => p.count), 0));
+  const step = points.length > 1 ? innerW / (points.length - 1) : 0;
+  const xy: [number, number][] = points.map((p, i) => [
+    pad.left + (points.length > 1 ? i * step : innerW / 2),
+    pad.top + innerH - (p.count / axis.max) * innerH,
+  ]);
+  const line = smoothPath(xy);
+  const area = xy.length ? `${line} L ${xy[xy.length - 1][0]} ${pad.top + innerH} L ${xy[0][0]} ${pad.top + innerH} Z` : "";
+  const last = points.length - 1;
+  const active = hover ?? last;
+
+  return (
+    <div className="relative">
+      <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full overflow-visible" role="img" aria-label="New members per month">
+        <defs>
+          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor={TEAL} stopOpacity="0.32" />
+            <stop offset="100%" stopColor={TEAL} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {axis.ticks.map((tick) => {
+          const y = pad.top + innerH - (tick / axis.max) * innerH;
+          return (
+            <g key={tick}>
+              <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="#EDF2F7" strokeDasharray={tick === 0 ? undefined : "3 5"} />
+              <text x={pad.left - 10} y={y + 4} textAnchor="end" className="fill-slate-400 text-[10.5px] font-medium tabular-nums">
+                {tick}
+              </text>
+            </g>
+          );
+        })}
+        <path d={area} fill={`url(#${gradientId})`} className="studio-area" />
+        <path d={line} fill="none" stroke={TEAL} strokeWidth="2.6" strokeLinecap="round" pathLength={1} className="studio-line" />
+        {xy.map(([x, y], i) => (
+          <g key={points[i].month}>
+            {i === active ? <line x1={x} x2={x} y1={pad.top} y2={pad.top + innerH} stroke={AMBER} strokeOpacity="0.55" strokeDasharray="3 4" /> : null}
+            <circle
+              cx={x}
+              cy={y}
+              r={i === active ? 6.5 : 4}
+              fill={i === active ? AMBER : "#fff"}
+              stroke={i === active ? "#fff" : NAVY}
+              strokeWidth={i === active ? 3 : 2.2}
+              style={i === active ? { filter: "drop-shadow(0 3px 6px rgba(245,158,11,0.45))" } : undefined}
+              className="transition-all duration-200"
+            />
+            <text x={x} y={height - 6} textAnchor="middle" className={`text-[10.5px] ${i === active ? "fill-[#1B4F8A] font-bold" : "fill-slate-400 font-medium"}`}>
+              {points[i].month}
+            </text>
+            <rect
+              x={x - step / 2}
+              y={pad.top}
+              width={Math.max(step, 24)}
+              height={innerH + pad.bottom}
+              fill="transparent"
+              onMouseEnter={() => setHover(i)}
+              onMouseLeave={() => setHover(null)}
+            />
+          </g>
+        ))}
+      </svg>
+      {xy[active] && !quiet ? (
+        <div
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-full rounded-lg bg-[#0A2A43] px-2.5 py-1.5 text-center text-[11px] font-semibold text-white shadow-lg transition-all duration-200"
+          style={{ left: `${(xy[active][0] / width) * 100}%`, top: `calc(${(xy[active][1] / height) * 100}% - 12px)` }}
+        >
+          <span className="tabular-nums">{points[active].count}</span> joined
+          <span className="absolute left-1/2 top-full -ml-1 h-0 w-0 border-x-4 border-t-4 border-x-transparent border-t-[#0A2A43]" />
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Requests donut                                                      */
+/* ------------------------------------------------------------------ */
+
+function RequestsDonut({ items }: { items: AdminDashboardReportTypePoint[] }) {
+  const [hover, setHover] = useState<number | null>(null);
+  const slices = items.filter((item) => item.count > 0);
+  const total = slices.reduce((sum, item) => sum + item.count, 0);
+  const shares = wholePercents(slices.map((item) => item.count));
+  const radius = 62;
+  const stroke = 22;
+  const circumference = 2 * Math.PI * radius;
+  const gap = slices.length > 1 ? 3 : 0;
+  const lengths = slices.map((item) => (total > 0 ? (item.count / total) * circumference : 0));
+  const offsets = lengths.map((_, index) => lengths.slice(0, index).reduce((sum, value) => sum + value, 0));
+
+  if (total === 0) {
+    return <EmptyState icon={PieChart} title="No requests yet" hint="When residents raise service requests or bills, the mix appears here." />;
+  }
+
+  return (
+    <div className="flex flex-1 flex-col items-center gap-6 sm:flex-row sm:gap-8">
+      <div className="relative h-[11.5rem] w-[11.5rem] shrink-0">
+        <svg viewBox="0 0 180 180" className="h-full w-full -rotate-90" role="img" aria-label="Requests by type">
+          <circle cx="90" cy="90" r={radius} fill="none" stroke="#EEF5F8" strokeWidth={stroke} />
+          {slices.map((item, index) => {
+            const dash = Math.max(lengths[index] - gap, 1.5);
+            const color = MIX_COLOR[item.type] ?? MIX_FALLBACK[index % MIX_FALLBACK.length];
+            return (
+              <circle
+                key={item.type}
+                cx="90"
+                cy="90"
+                r={radius}
+                fill="none"
+                stroke={color}
+                strokeWidth={hover === index ? stroke + 5 : stroke}
+                strokeDasharray={`${dash} ${circumference - dash}`}
+                strokeDashoffset={-offsets[index]}
+                className="cursor-pointer transition-all duration-300"
+                style={{ opacity: hover != null && hover !== index ? 0.4 : 1 }}
+                onMouseEnter={() => setHover(index)}
+                onMouseLeave={() => setHover(null)}
+              />
+            );
+          })}
+        </svg>
+        <div className="pointer-events-none absolute inset-0 grid place-items-center">
+          <div className="text-center">
+            <p className="text-[2rem] font-bold leading-none tracking-[-0.03em] tabular-nums text-[#0A2A43]">
+              {hover != null ? slices[hover].count : total}
+            </p>
+            <p className="mt-1 max-w-[6rem] text-[11px] font-semibold leading-tight text-slate-500">
+              {hover != null ? slices[hover].type : "Total requests"}
+            </p>
+          </div>
+        </div>
+      </div>
+      <ul className="w-full min-w-0 flex-1 space-y-1">
+        {slices.map((item, index) => {
+          const color = MIX_COLOR[item.type] ?? MIX_FALLBACK[index % MIX_FALLBACK.length];
+          return (
+            <li
+              key={item.type}
+              onMouseEnter={() => setHover(index)}
+              onMouseLeave={() => setHover(null)}
+              className={`flex items-center gap-3 rounded-xl px-2.5 py-2 transition-colors ${hover === index ? "bg-[#F3FBF9]" : ""}`}
+            >
+              <span className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white" style={{ background: color, boxShadow: `0 0 0 1px ${color}55` }} />
+              <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-[#33536B]">{item.type}</span>
+              <span className="text-[11px] tabular-nums text-slate-400">{item.count}</span>
+              <span className="w-10 text-right text-[13px] font-bold tabular-nums text-[#0A2A43]">{shares[index]}%</span>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Amenity utilization                                                 */
+/* ------------------------------------------------------------------ */
+
+function AmenityBars({ items }: { items: AdminDashboardAmenityUsage[] }) {
+  const shown = items.slice(0, 5);
+  const total = shown.reduce((sum, item) => sum + item.bookings, 0);
+  const shares = wholePercents(shown.map((item) => item.bookings));
+  const peak = Math.max(...shares, 1);
+  const axisMax = Math.min(100, Math.max(20, Math.ceil(peak / 20) * 20));
+  const axisTicks = [5, 4, 3, 2, 1, 0].map((step) => Math.round((axisMax / 5) * step));
+
+  if (shown.length === 0) {
+    return <EmptyState icon={Dumbbell} title="No amenities yet" hint="Add amenities so residents can book them; usage shows up here." />;
+  }
+  if (total === 0) {
+    return <EmptyState icon={CalendarDays} title="No bookings in the last 30 days" hint="Once residents book an amenity, its share of bookings appears here." />;
+  }
+
+  return (
+    <div className="flex min-w-0 flex-1 gap-2 sm:gap-3">
+      <div className="flex w-9 shrink-0 flex-col justify-between pb-[3.25rem] pt-6 text-right text-[10.5px] font-medium tabular-nums text-slate-400" aria-hidden>
+        {axisTicks.map((tick) => (
+          <span key={tick}>{tick}%</span>
+        ))}
+      </div>
+      <div className="relative flex min-w-0 flex-1 items-end justify-around gap-2 sm:gap-4">
+        <div className="pointer-events-none absolute inset-x-0 bottom-[3.25rem] top-6 flex flex-col justify-between" aria-hidden>
+          {[0, 1, 2, 3, 4, 5].map((line) => (
+            <span key={line} className={`h-px w-full ${line === 5 ? "bg-[#E6EEF4]" : "border-t border-dashed border-[#EEF3F7]"}`} />
+          ))}
+        </div>
+        {shown.map((item, index) => {
+          const Icon = getAmenityIcon(item.icon_key, item.name);
+          const share = shares[index];
+          const height = share === 0 ? 2 : Math.max((share / axisMax) * 100, 6);
+          const top = share === peak;
+          const tone = seriesAt(index);
+          return (
+            <div key={item.id} className="group relative flex h-64 min-w-0 flex-1 flex-col items-center sm:h-[16.5rem]">
+              <div className="relative flex w-full max-w-[4.5rem] flex-1 flex-col justify-end pt-6">
+                <span
+                  className="absolute left-1/2 -translate-x-1/2 text-[13px] font-bold tabular-nums text-[#0A2A43] transition-transform duration-300 group-hover:-translate-y-0.5"
+                  style={{ bottom: `calc(${height}% + 6px)` }}
+                >
+                  {share}%
+                </span>
+                <span
+                  className="studio-bar block w-full rounded-t-xl rounded-b-[4px] transition-all duration-300 group-hover:brightness-105"
+                  style={{
+                    height: `${height}%`,
+                    background: tone.solid,
+                    boxShadow: top ? `0 16px 24px -16px ${tone.solid}` : undefined,
+                    animationDelay: `${index * 70}ms`,
+                  }}
+                  title={`${item.bookings} booking${item.bookings === 1 ? "" : "s"} in the last 30 days`}
+                />
+              </div>
+              <span className="mt-3 grid h-7 w-7 place-items-center rounded-lg" style={{ background: tone.soft, color: tone.ink }}>
+                <Icon size={15} strokeWidth={2} aria-hidden />
+              </span>
+              <span className="mt-1 w-full truncate text-center text-[11.5px] font-medium text-[#33536B]" title={item.name}>
+                {item.name}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Engagement heatmap                                                  */
+/* ------------------------------------------------------------------ */
+
+function heatColor(amount: number) {
+  const stops: [number, number, number][] = [
+    [214, 245, 239],
+    [94, 214, 196],
+    [20, 184, 166],
+    [27, 79, 138],
+  ];
+  const scaled = Math.min(1, Math.max(0, amount)) * (stops.length - 1);
+  const index = Math.min(stops.length - 2, Math.floor(scaled));
+  const blend = scaled - index;
+  const rgb = stops[index].map((value, slot) => Math.round(value + (stops[index + 1][slot] - value) * blend));
+  return `rgb(${rgb.join(", ")})`;
+}
+
+function EngagementHeatmap({ cells }: { cells: AdminDashboardEngagementCell[] }) {
+  const [hover, setHover] = useState<{ day: string; band: string; count: number } | null>(null);
   const lookup = new Map(cells.map((cell) => [`${cell.band}:${cell.day}`, cell.count]));
   const max = Math.max(0, ...cells.map((cell) => cell.count));
   const total = cells.reduce((sum, cell) => sum + cell.count, 0);
   const busiest = cells.reduce<AdminDashboardEngagementCell | null>((best, cell) => (cell.count > (best?.count ?? 0) ? cell : best), null);
 
+  if (total === 0) {
+    return <EmptyState icon={Flame} title="Quiet so far" hint="Resident activity by day and time builds up here as people use the app." />;
+  }
+
   return (
-    <InsightsCardShell
-      title="Community engagement"
-      subtitle="When residents are active"
-      badge="Heatmap"
-      badgeTone="blue"
-      viewChip={viewChip}
-    >
-      <InsightsMetricRow
-        value={total}
-        caption="active moments"
-        aside={
-          busiest && busiest.count > 0 ? (
-            <>
-              Busiest <span className="font-semibold text-[#1B4F8A]">{busiest.day}</span>{" "}
-              <span className="font-semibold text-[#0F766E]">{busiest.band.toLowerCase()}</span>
-            </>
-          ) : (
-            "Quiet so far"
-          )
-        }
-      />
-      <div className={`mt-3 ${INSIGHTS_BAND_H} shrink-0`} aria-hidden />
-      <div className="mt-3 flex min-h-0 flex-1 flex-col">
-        <div className="grid flex-1 grid-cols-[7.25rem_repeat(7,minmax(0,1fr))] content-center gap-x-2.5 gap-y-1.5">
-          <span className="h-4" aria-hidden />
-          {ENGAGEMENT_DAYS.map((day) => (
-            <span
-              key={day}
-              className="flex h-4 items-center justify-center text-center text-[10px] font-medium leading-none text-slate-400"
-            >
-              {day}
-            </span>
-          ))}
-          {ENGAGEMENT_BANDS.map((band) => (
-            <div key={band} className="contents">
-              <span className="flex items-center justify-end pr-0.5 text-right text-[11px] leading-tight text-slate-400">
-                {band}
-              </span>
-              {ENGAGEMENT_DAYS.map((day) => {
-                const count = lookup.get(`${band}:${day}`) ?? 0;
-                const dim = highlightDay !== "all" && highlightDay !== day;
-                return (
-                  <span
-                    key={`${band}-${day}`}
-                    title={count > 0 ? `${count} on ${day} ${band.toLowerCase()}` : undefined}
-                    className={`h-5 w-full rounded-[5px] transition-opacity ${dim ? "opacity-25" : ""}`}
-                    style={{ background: count === 0 ? "#F4F7FB" : heatColor(count / max) }}
-                  />
-                );
-              })}
-            </div>
-          ))}
-        </div>
-        <div className="mt-3 flex shrink-0 items-center gap-1 border-t border-[#F1F5F9] pt-3">
-          <span className="text-[10px] text-slate-400">Low</span>
-          {[0.15, 0.4, 0.65, 0.85, 1].map((step) => (
-            <span key={step} className="h-2 w-3.5 rounded-[3px]" style={{ background: heatColor(step) }} />
-          ))}
-          <span className="text-[10px] text-slate-400">High</span>
-        </div>
+    <div className="flex flex-1 flex-col">
+      <div className="grid grid-cols-[2.5rem_repeat(4,minmax(0,1fr))] gap-x-1.5 gap-y-1.5">
+        <span aria-hidden />
+        {BANDS.map((band) => (
+          <span key={band.key} className="pb-1 text-center leading-tight">
+            <span className="block text-[11px] font-semibold text-[#33536B]">{band.label}</span>
+            <span className="block text-[9.5px] font-medium text-slate-400">{band.hours}</span>
+          </span>
+        ))}
+        {DAYS.map((day) => (
+          <div key={day} className="contents">
+            <span className="flex items-center text-[11.5px] font-semibold text-[#33536B]">{day}</span>
+            {BANDS.map((band) => {
+              const count = lookup.get(`${band.key}:${day}`) ?? 0;
+              const isHover = hover?.day === day && hover.band === band.key;
+              const isPeak = busiest != null && busiest.count > 0 && busiest.day === day && busiest.band === band.key;
+              return (
+                <span
+                  key={`${day}-${band.key}`}
+                  onMouseEnter={() => setHover({ day, band: band.key, count })}
+                  onMouseLeave={() => setHover(null)}
+                  className={`h-[1.15rem] rounded-full transition-all duration-200 ${isHover ? "scale-y-125 ring-2 ring-[#1B4F8A]/30" : ""} ${isPeak ? "ring-2 ring-[#F59E0B] ring-offset-1" : ""}`}
+                  style={{ background: count === 0 ? "#F1F6F9" : heatColor(count / Math.max(max, 1)) }}
+                  aria-label={`${count} on ${day} ${band.label.toLowerCase()}`}
+                />
+              );
+            })}
+          </div>
+        ))}
       </div>
-    </InsightsCardShell>
+      <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-[#F0F5F8] pt-3">
+        <div className="flex items-center gap-2 text-[11px] font-medium text-slate-500">
+          Low
+          {[0.08, 0.35, 0.6, 0.82, 1].map((step) => (
+            <span key={step} className="h-2.5 w-4 rounded-full" style={{ background: heatColor(step) }} />
+          ))}
+          High
+          <span className="ml-2 inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-4 rounded-full bg-white ring-2 ring-[#F59E0B]" />
+            Peak
+          </span>
+        </div>
+        <p className="text-[11px] font-medium text-slate-500">
+          {hover ? (
+            <>
+              <span className="font-bold tabular-nums text-[#0A2A43]">{hover.count}</span> actions · {hover.day} {hover.band.toLowerCase()}
+            </>
+          ) : busiest ? (
+            <>
+              Busiest: <span className="font-semibold text-[#B45309]">{busiest.day} {busiest.band.toLowerCase()}</span>
+            </>
+          ) : null}
+        </p>
+      </div>
+    </div>
   );
 }
 
-function GoalsGlanceSection({
-  stats,
-  range,
-}: {
-  stats: AdminDashboardData["stats"];
-  range: StudioRange;
-}) {
-  const goals = useMemo(
-    () => [
-      {
-        value: stats.total_members,
-        label: "Residents",
-        short: "Roster",
-        href: "/admin/members",
-        accent: "#1B4F8A",
-        wash: "#E8F1FA",
-        icon: Users,
-      },
-      {
-        value: stats.published_notices,
-        label: "Notices",
-        short: "Comms",
-        href: "/admin/notices",
-        accent: "#0F766E",
-        wash: "#F0FDFA",
-        icon: Bell,
-      },
-      {
-        value: stats.open_reports,
-        label: "Requests",
-        short: "Service",
-        href: "/admin/complaints",
-        accent: "#14B8A6",
-        wash: "#ECFDF5",
-        icon: ClipboardList,
-      },
-      {
-        value: stats.pending_approval_total,
-        label: "Approvals",
-        short: "Inbox",
-        href: "#review-queue",
-        accent: "#D97706",
-        wash: "#FFFBEB",
-        icon: CheckCircle2,
-      },
-    ],
-    [stats],
-  );
-  const rangeLabel = rangeCaption(range);
+/* ------------------------------------------------------------------ */
+/* Service request trend (this vs last month)                          */
+/* ------------------------------------------------------------------ */
+
+function RequestTrendChart({ thisMonth, lastMonth }: { thisMonth: number[]; lastMonth: number[] }) {
+  const gradientId = useId();
+  const [hover, setHover] = useState<number | null>(null);
+  const weeksInView = Math.max(4, thisMonth[4] || lastMonth[4] ? 5 : 4);
+  const current = thisMonth.slice(0, weeksInView);
+  const previous = lastMonth.slice(0, weeksInView);
+  const currentWeek = Math.min(weeksInView - 1, Math.floor((new Date().getDate() - 1) / 7));
+  const currentVisible = current.slice(0, currentWeek + 1);
+  const width = 560;
+  const height = 200;
+  const pad = { top: 16, right: 18, bottom: 28, left: 32 };
+  const innerW = width - pad.left - pad.right;
+  const innerH = height - pad.top - pad.bottom;
+  const axis = niceAxis(Math.max(...current, ...previous, 0));
+  const xAt = (i: number) => pad.left + (i * innerW) / (weeksInView - 1);
+  const yAt = (v: number) => pad.top + innerH - (v / axis.max) * innerH;
+  const prevPts: [number, number][] = previous.map((v, i) => [xAt(i), yAt(v)]);
+  const curPts: [number, number][] = currentVisible.map((v, i) => [xAt(i), yAt(v)]);
+  const curLine = smoothPath(curPts);
+  // The current week is still filling up: draw it as a dashed tail so a partial week doesn't read as a drop.
+  const settledLine = curPts.length > 1 ? smoothPath(curPts.slice(0, -1)) : curLine;
+  const partial: [[number, number], [number, number]] | null =
+    curPts.length > 1 ? [curPts[curPts.length - 2], curPts[curPts.length - 1]] : null;
+  const curArea = curPts.length > 1 ? `${curLine} L ${curPts[curPts.length - 1][0]} ${pad.top + innerH} L ${curPts[0][0]} ${pad.top + innerH} Z` : "";
+
+  const empty = Math.max(...current, ...previous, 0) === 0;
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-[#E3EDF5] bg-white shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EEF2F6] bg-[#FAFCFE] px-3 py-2 sm:px-3.5">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#0F766E]" strokeWidth={2.25} aria-hidden />
-          <h3 className="text-[13px] font-semibold tracking-tight text-[#0A2A43]">Goals at a glance</h3>
-          <span className="hidden text-[10px] font-medium text-slate-400 sm:inline">· {rangeLabel} context</span>
+    <div className="relative">
+      {empty ? (
+        <div className="pointer-events-none absolute inset-x-0 top-[38%] z-10 flex -translate-y-1/2 justify-center">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#DDF3EF] bg-white/95 px-3.5 py-1.5 text-[11.5px] font-semibold text-[#33536B] shadow-[0_10px_24px_-16px_rgba(10,42,67,0.45)] backdrop-blur">
+            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#ECFDF9] text-[#0F766E]">
+              <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
+            </span>
+            No service requests in the last two months
+          </span>
         </div>
-      </div>
-      <div className="grid grid-cols-2 divide-[#EEF2F6] lg:grid-cols-4 lg:divide-x">
-        {goals.map((goal, index) => {
-          const Icon = goal.icon;
-          const urgent = goal.label === "Approvals" && goal.value > 0;
+      ) : null}
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className={`h-auto w-full overflow-visible transition-opacity ${empty ? "opacity-45" : ""}`}
+        role="img"
+        aria-label="Service requests per week, this month versus last month"
+      >
+        <defs>
+          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0%" stopColor={TEAL} stopOpacity="0.22" />
+            <stop offset="100%" stopColor={TEAL} stopOpacity="0" />
+          </linearGradient>
+        </defs>
+        {axis.ticks.map((tick) => (
+          <g key={tick}>
+            <line x1={pad.left} x2={width - pad.right} y1={yAt(tick)} y2={yAt(tick)} stroke="#EDF2F7" strokeDasharray={tick === 0 ? undefined : "3 5"} />
+            <text x={pad.left - 10} y={yAt(tick) + 4} textAnchor="end" className="fill-slate-400 text-[10.5px] font-medium tabular-nums">
+              {tick}
+            </text>
+          </g>
+        ))}
+        <path d={smoothPath(prevPts)} fill="none" stroke="#1B4F8A" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1 0" pathLength={1} className="studio-line" />
+        {curArea ? <path d={curArea} fill={`url(#${gradientId})`} className="studio-area" /> : null}
+        <path d={settledLine} fill="none" stroke={TEAL} strokeWidth="2.8" strokeLinecap="round" pathLength={1} className="studio-line" />
+        {partial ? (
+          <line
+            x1={partial[0][0]}
+            y1={partial[0][1]}
+            x2={partial[1][0]}
+            y2={partial[1][1]}
+            stroke={TEAL}
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeDasharray="2 6"
+            className="studio-area"
+          />
+        ) : null}
+        {prevPts.map(([x, y], i) => (
+          <circle key={`p-${i}`} cx={x} cy={y} r={hover === i ? 5 : 3.5} fill="#fff" stroke="#1B4F8A" strokeWidth="2" />
+        ))}
+        {curPts.map(([x, y], i) => {
+          const live = i === currentWeek && !empty;
           return (
-            <Link
-              key={goal.label}
-              href={goal.href}
-              title={goal.label}
-              className={`group relative flex items-center gap-2.5 px-3 py-2.5 transition-colors hover:bg-[#F8FBFD] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#1B4F8A]/25 ${
-                index < 2 ? "border-b border-[#EEF2F6] lg:border-b-0" : ""
-              } ${index % 2 === 0 ? "border-r border-[#EEF2F6] lg:border-r-0" : ""} ${urgent ? "bg-[#FFFBEB]/40" : ""}`}
-            >
-              <span
-                className="grid h-8 w-8 shrink-0 place-items-center rounded-lg"
-                style={{ background: goal.wash, color: goal.accent }}
-              >
-                <Icon className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline gap-1.5">
-                  <p className="text-lg font-semibold leading-none tabular-nums text-[#0A2A43]">{goal.value}</p>
-                  <span className="truncate text-[10px] font-bold uppercase tracking-[0.1em] text-slate-400">{goal.short}</span>
-                </div>
-                <p className="mt-0.5 truncate text-[11px] font-medium text-slate-500">{goal.label}</p>
-              </div>
-              <span
-                className="h-9 w-0.5 shrink-0 rounded-full opacity-80 transition-all group-hover:h-10 group-hover:opacity-100"
-                style={{ background: goal.accent }}
-                aria-hidden
-              />
-            </Link>
+            <circle
+              key={`c-${i}`}
+              cx={x}
+              cy={y}
+              r={hover === i ? 6 : live ? 5 : 4}
+              fill="#fff"
+              stroke={live ? AMBER : TEAL_DEEP}
+              strokeWidth={live ? 2.6 : 2.4}
+              strokeDasharray={live ? "3 2.4" : undefined}
+            />
           );
         })}
-      </div>
-    </section>
+        {Array.from({ length: weeksInView }).map((_, i) => (
+          <g key={i}>
+            {hover === i ? <line x1={xAt(i)} x2={xAt(i)} y1={pad.top} y2={pad.top + innerH} stroke={AMBER} strokeOpacity="0.55" strokeDasharray="3 4" /> : null}
+            <text
+              x={i === weeksInView - 1 ? width - 2 : i === 0 ? 2 : xAt(i)}
+              y={height - 6}
+              textAnchor={i === weeksInView - 1 ? "end" : i === 0 ? "start" : "middle"}
+              className={`text-[10.5px] font-medium ${hover === i ? "fill-[#0F766E]" : "fill-slate-400"}`}
+            >
+              Week {i + 1}
+              {i === currentWeek && !empty ? <tspan className="fill-[#B45309] font-semibold"> · so far</tspan> : null}
+            </text>
+            <rect
+              x={xAt(i) - innerW / (weeksInView - 1) / 2}
+              y={pad.top}
+              width={innerW / (weeksInView - 1)}
+              height={innerH + pad.bottom}
+              fill="transparent"
+              onMouseEnter={() => setHover(i)}
+              onMouseLeave={() => setHover(null)}
+            />
+          </g>
+        ))}
+      </svg>
+      {hover != null ? (
+        <div
+          className="pointer-events-none absolute top-1 -translate-x-1/2 rounded-xl border border-[#E3ECF3] bg-white/95 px-3 py-2 text-[11px] shadow-[0_12px_28px_-16px_rgba(10,42,67,0.5)] backdrop-blur"
+          style={{ left: `${(xAt(hover) / width) * 100}%` }}
+        >
+          <p className="mb-1 font-semibold text-[#0A2A43]">Week {hover + 1}</p>
+          <p className="flex items-center gap-1.5 text-slate-500">
+            <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> This month
+            <span className="ml-auto pl-3 font-bold tabular-nums text-[#0A2A43]">{hover <= currentWeek ? current[hover] : "—"}</span>
+          </p>
+          <p className="flex items-center gap-1.5 text-slate-500">
+            <span className="h-2 w-2 rounded-full bg-[#1B4F8A]" /> Last month
+            <span className="ml-auto pl-3 font-bold tabular-nums text-[#0A2A43]">{previous[hover]}</span>
+          </p>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
-function greeting() {
-  const hour = new Date().getHours();
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  return "Good evening";
+/* ------------------------------------------------------------------ */
+/* Activity & upcoming                                                 */
+/* ------------------------------------------------------------------ */
+
+type FeedItem = {
+  key: string;
+  icon: LucideIcon;
+  tone: Tone;
+  title: string;
+  meta: string;
+  at: string;
+  badge?: { label: string; tone: Tone };
+  href?: string;
+};
+
+function requestStatus(status: string): { label: string; tone: Tone } {
+  const key = status.toLowerCase();
+  if (["resolved", "closed"].includes(key)) return { label: titleCase(key), tone: "teal" };
+  if (["in_progress", "assigned", "acknowledged", "in_review", "scheduled"].includes(key)) return { label: titleCase(key), tone: "amber" };
+  if (["cancelled", "rejected", "dismissed"].includes(key)) return { label: titleCase(key), tone: "slate" };
+  return { label: key === "submitted" ? "New" : titleCase(key), tone: "sky" };
 }
 
-function rel(value: string) {
-  const diff = Date.now() - new Date(value).getTime();
-  if (!Number.isFinite(diff) || diff < 0) return "just now";
-  if (diff < 3600000) return `${Math.max(1, Math.floor(diff / 60000))} min ago`;
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)} hr ago`;
-  return `${Math.floor(diff / 86400000)}d ago`;
+function requestIcon(category: string): LucideIcon {
+  const key = category.toLowerCase();
+  if (/water|plumb|leak/.test(key)) return Droplets;
+  if (/electr|power/.test(key)) return Zap;
+  if (/secur|access|park/.test(key)) return ShieldCheck;
+  if (/clean|pest/.test(key)) return Sparkles;
+  return Wrench;
 }
 
-export function CommunityDashboardStudio({
-  data,
-  adminName,
+/** Sign-in / session chatter that drowns out real community activity. */
+const NOISY_LOG = /\b(login|logout|log[ _-]?in|log[ _-]?out|sign(ed)?[ _-]?(in|out)|otp|verification code|password|token|session)\b/i;
+
+function isMeaningfulLog(log: AdminDashboardActivityLog) {
+  return !NOISY_LOG.test(`${log.action} ${log.log_type}`) && !/^signed in\b/i.test(log.description ?? "");
+}
+
+const TONE = {
+  teal: { icon: "bg-[#ECFDF9] text-[#0F766E] ring-[#CDEFE8]", badge: "bg-emerald-50 text-emerald-700 ring-emerald-100" },
+  amber: { icon: "bg-[#FEF3DC] text-[#D97706] ring-[#FBE3B0]", badge: "bg-amber-50 text-amber-700 ring-amber-100" },
+  sky: { icon: "bg-[#E8F1FA] text-[#1B4F8A] ring-[#D3E3F3]", badge: "bg-[#E8F1FA] text-[#1B4F8A] ring-[#D3E3F3]" },
+  violet: { icon: "bg-violet-50 text-violet-600 ring-violet-100", badge: "bg-violet-50 text-violet-700 ring-violet-100" },
+  rose: { icon: "bg-rose-50 text-rose-500 ring-rose-100", badge: "bg-rose-50 text-rose-600 ring-rose-100" },
+  slate: { icon: "bg-slate-50 text-slate-500 ring-slate-200", badge: "bg-slate-100 text-slate-500 ring-slate-200" },
+} as const;
+type Tone = keyof typeof TONE;
+
+function describeLog(log: AdminDashboardActivityLog): { icon: LucideIcon; tone: Tone; badge?: string } {
+  const text = `${log.action} ${log.log_type} ${log.description}`.toLowerCase();
+  if (/payment|paid|bill|invoice|kuickpay|plaid/.test(text)) {
+    if (/fail|declin|error/.test(text)) return { icon: CreditCard, tone: "rose", badge: "Failed" };
+    return { icon: CreditCard, tone: "teal", badge: /succe|paid|complet/.test(text) ? "Paid" : undefined };
+  }
+  if (/notice|announce|alert/.test(text)) return { icon: Megaphone, tone: "sky", badge: /publish/.test(text) ? "Published" : undefined };
+  if (/event/.test(text)) return { icon: CalendarDays, tone: "violet", badge: /publish/.test(text) ? "Published" : undefined };
+  if (/reject|ban|suspend/.test(text)) return { icon: ShieldAlert, tone: "rose", badge: titleCase(text.match(/reject|ban|suspend/)?.[0] ?? "Action") };
+  if (/member|invite|register|approv|join/.test(text)) return { icon: UserPlus, tone: "teal", badge: /approv/.test(text) ? "Approved" : undefined };
+  if (/book|amenit/.test(text)) return { icon: Dumbbell, tone: "violet" };
+  if (/post|comment|like|repl/.test(text)) return { icon: MessageSquare, tone: "sky" };
+  return { icon: Activity, tone: "slate" };
+}
+
+function eventWhen(event: AdminDashboardUpcomingEvent) {
+  if (!event.event_date) return { day: "—", month: "", label: "Date to be confirmed" };
+  const date = new Date(`${event.event_date.slice(0, 10)}T00:00:00`);
+  const days = Math.round((date.getTime() - new Date(new Date().toDateString()).getTime()) / 86_400_000);
+  const label = days <= 0 ? "Today" : days === 1 ? "Tomorrow" : `In ${days} days`;
+  return {
+    day: date.toLocaleDateString(undefined, { day: "numeric" }),
+    month: date.toLocaleDateString(undefined, { month: "short" }),
+    label: event.event_time ? `${label} · ${event.event_time}` : label,
+  };
+}
+
+function ActivityPanel({
+  requests,
+  logs,
+  events,
 }: {
-  data: AdminDashboardData;
-  adminName: string;
+  requests: AdminDashboardRecentRequest[];
+  logs: AdminDashboardActivityLog[];
+  events: AdminDashboardUpcomingEvent[];
 }) {
-  const stats = data.stats;
-  const [range, setRange] = useState<StudioRange>("90");
-  const [focus, setFocus] = useState<StudioFocus>("all");
+  const [tab, setTab] = useState<"recent" | "upcoming">("recent");
 
-  const viewChip = <ActiveViewChip range={range} focus={focus} />;
-  const activityFeed: ActivityFeed =
-    focus === "members" ? "members" : focus === "requests" ? "requests" : focus === "notices" ? "notices" : "all";
-
-  const growth = useMemo(() => {
-    const series = (data.member_growth ?? []).map((point) => ({ month: point.month, count: point.count }));
-    const slice = growthSliceCount(range);
-    return slice ? series.slice(-slice) : series;
-  }, [data.member_growth, range]);
-  const joined = growth.reduce((sum, point) => sum + point.count, 0);
-
-  const statusSlices = useMemo(
-    () =>
-      (data.member_status ?? [])
-        .filter((item) => item.count > 0)
-        .map((item) => ({ type: item.status, count: item.count })),
-    [data.member_status],
-  );
-
-  const donutTotal = statusSlices.reduce((sum, item) => sum + item.count, 0);
-
-  const bars = useMemo(
-    () => [
-      { name: "Members" as const, value: stats.total_members },
-      { name: "Approvals" as const, value: stats.pending_approval_total },
-      { name: "Notices" as const, value: stats.published_notices },
-      { name: "Requests" as const, value: stats.open_reports },
-    ],
-    [stats],
-  );
-
-  const visibleBars = useMemo(() => bars.filter((item) => item.value > 0), [bars]);
-
-  const recent = useMemo(() => {
-    const cutoffDays = cutoffDaysFor(range);
-    return (data.recent_activity ?? [])
-      .filter((item) => {
-        const age = (Date.now() - new Date(item.created_at).getTime()) / 86400000;
-        if (age > cutoffDays) return false;
-        const text = `${item.action} ${item.description} ${item.log_type}`.toLowerCase();
-        if (activityFeed === "members") return /member|sign|invite|resident|verif/.test(text);
-        if (activityFeed === "requests") return /request|bill|service|complaint|payment|paid|listing/.test(text);
-        if (activityFeed === "notices") return /notice|event|alert|post|announce/.test(text);
-        return true;
-      })
+  const feed = useMemo<FeedItem[]>(() => {
+    const fromRequests: FeedItem[] = requests.map((request) => {
+      const status = requestStatus(request.status);
+      return {
+        key: `r-${request.id}`,
+        icon: requestIcon(request.category),
+        tone: status.tone === "slate" ? "slate" : "amber",
+        title: request.title,
+        meta: [request.unit ? `Unit ${request.unit}` : null, "Service request"].filter(Boolean).join(" · "),
+        at: request.created_at,
+        badge: status,
+        href: "/admin/complaints",
+      };
+    });
+    const fromLogs: FeedItem[] = logs.filter(isMeaningfulLog).map((log) => {
+      const look = describeLog(log);
+      return {
+        key: `l-${log.id}`,
+        icon: look.icon,
+        tone: look.tone,
+        title: titleCase(log.action || "Activity"),
+        meta: log.description || log.user_name || "Community",
+        at: log.created_at,
+        badge: look.badge ? { label: look.badge, tone: look.tone } : undefined,
+      };
+    });
+    return [...fromRequests, ...fromLogs]
+      .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
       .slice(0, 5);
-  }, [data.recent_activity, range, activityFeed]);
+  }, [requests, logs]);
 
   return (
-    <div className="space-y-4">
-      <section className="relative overflow-hidden rounded-[1.7rem] border border-[#D7F3EE] bg-gradient-to-r from-[#E7FBFA] via-[#F7FFFE] to-[#EAF4FF] pr-[min(48vw,11rem)] shadow-none sm:pr-[min(40vw,18rem)] lg:pr-[22rem]">
-        <DashboardHeroArt tone="community" size="tall" bleedTop fit="hero" className="lg:right-3" />
-        <div className="relative z-10 flex flex-col gap-5 px-6 py-5 sm:flex-row sm:items-end sm:justify-between">
-          <div className="min-w-0 max-w-xl">
-            <p className="text-sm text-slate-500">{greeting()}, {adminName}</p>
-            <h2 className="mt-1 text-xl font-semibold leading-tight tracking-tight text-[#0A2A43] sm:text-[1.45rem]">{data.scope.label}</h2>
-            <p className="mt-2 text-[13px] text-[#5B7385]">{stats.total_members} residents on the register</p>
-          </div>
-          <div className="grid grid-cols-3 overflow-hidden rounded-xl border border-white/90 bg-white/85 shadow-none">
-            {[
-              [stats.published_notices, "Notices"],
-              [stats.open_reports, "Requests"],
-              [stats.upcoming_events ?? 0, "Events"],
-            ].map(([value, label], index) => (
-              <div key={String(label)} className={`px-3 py-2 ${index > 0 ? "border-l border-[#E7F3F1]" : ""}`}>
-                <p className="text-base font-semibold tabular-nums leading-none text-[#0A2A43]">{value}</p>
-                <p className="mt-1 text-[10px] font-medium text-slate-500">{label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-        <div className="relative z-10 border-t border-[#D7F3EE]/80 bg-white/55 px-4 py-3 sm:px-6">
-          <StudioFilterRail range={range} focus={focus} onRange={setRange} onFocus={setFocus} />
-        </div>
-      </section>
-
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-        {[
-          { label: "Active members", value: stats.total_members, note: "On the register", icon: Users, wash: "bg-[#E8F1FA]", accent: "#1B4F8A" },
-          { label: "Pending invitations", value: stats.invitation_sent_members ?? 0, note: (stats.invitation_sent_members ?? 0) > 0 ? "Sent, not joined" : "No invites out", icon: Mail, wash: "bg-[#F0FDFA]", accent: "#0F766E" },
-          { label: "Pending approvals", value: stats.pending_approval_total, note: stats.pending_approval_total > 0 ? "Waiting on you" : "Nothing to review", icon: CheckCircle2, wash: "bg-[#FFFBEB]", accent: "#D97706" },
-          { label: "Suspended members", value: stats.banned_members, note: stats.banned_members > 0 ? "Access is paused" : "No one suspended", icon: ShieldAlert, wash: "bg-[#FFF1F2]", accent: "#BE123C" },
-        ].map((card) => (
-          <article key={card.label} className={`studio-kpi overflow-hidden ${surface}`} style={{ ["--kpi" as string]: card.accent }}>
-            <div className="h-[3px]" style={{ background: `linear-gradient(90deg, ${card.accent}, transparent)` }} />
-            <div className="space-y-2 px-3.5 pb-3.5 pt-3">
-              <div className="flex items-center justify-between gap-2">
-                <span className={`grid h-8 w-8 place-items-center rounded-xl ${card.wash}`} style={{ color: card.accent }}>
-                  <card.icon className="h-3.5 w-3.5" />
-                </span>
-                <span className="max-w-[6.75rem] text-right text-[10px] font-semibold leading-tight" style={{ color: card.accent }}>{card.note}</span>
-              </div>
-              <p className="text-[1.65rem] font-semibold tabular-nums leading-none tracking-tight text-[#0A2A43]">{card.value}</p>
-              <p className="text-[12px] font-medium text-slate-500">{card.label}</p>
-            </div>
-          </article>
+    <div className="flex flex-1 flex-col">
+      <div className="mt-4 inline-flex w-full rounded-full bg-[#F1F6F9] p-1 sm:w-auto" role="tablist" aria-label="Activity feed">
+        {(
+          [
+            ["recent", "Recent activity"],
+            ["upcoming", `Upcoming events${events.length ? ` · ${events.length}` : ""}`],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            onClick={() => setTab(key)}
+            className={`h-8 flex-1 rounded-full px-4 text-[12px] font-semibold transition-all duration-200 sm:flex-none ${
+              tab === key ? "bg-gradient-to-r from-[#14B8A6] to-[#0F766E] text-white shadow-[0_8px_16px_-10px_rgba(15,118,110,0.9)]" : "text-slate-500 hover:text-[#0A2A43]"
+            }`}
+          >
+            {label}
+          </button>
         ))}
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-5 lg:items-stretch">
-        <section className={`${surface} p-4 lg:col-span-3 lg:p-5`}>
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <h3 className="text-sm font-semibold text-[#0A2A43]">Member growth</h3>
-              <p className="mt-0.5 text-[11px] text-slate-400">New residents each month</p>
-              {viewChip}
-            </div>
-            <span className="shrink-0 rounded-full bg-[#E8F1FA] px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#1B4F8A]">
-              {joined} joined
+      {tab === "recent" ? (
+        feed.length === 0 ? (
+          <EmptyState icon={Activity} title="Nothing new yet" hint="Requests, approvals and notices will stream in here." />
+        ) : (
+          <ol className="relative mt-3">
+            <span className="absolute bottom-6 left-[1.0625rem] top-6 w-px bg-gradient-to-b from-[#CDEFE8] via-[#E6EFF5] to-transparent" aria-hidden />
+            {feed.map((item, index) => {
+              const Icon = item.icon;
+              const body = (
+                <>
+                  <span
+                    className={`relative z-[1] grid h-[2.125rem] w-[2.125rem] shrink-0 place-items-center rounded-full ring-1 ring-inset ring-offset-[3px] ring-offset-white transition-transform duration-200 group-hover:scale-105 ${TONE[item.tone].icon}`}
+                  >
+                    <Icon className="h-[15px] w-[15px]" strokeWidth={2.1} aria-hidden />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center gap-2">
+                      <span className="truncate text-[13px] font-semibold text-[#0A2A43]">{item.title}</span>
+                      {item.badge ? (
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${TONE[item.badge.tone].badge}`}>
+                          {item.badge.label}
+                        </span>
+                      ) : null}
+                    </span>
+                    <span className="mt-0.5 block truncate text-[11.5px] text-slate-500">{item.meta}</span>
+                  </span>
+                  <span className="shrink-0 text-right text-[11px] font-medium tabular-nums text-slate-400">{relTime(item.at)}</span>
+                  {item.href ? (
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0 -translate-x-1 text-[#0F766E] opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100" aria-hidden />
+                  ) : (
+                    <span className="w-3.5 shrink-0" aria-hidden />
+                  )}
+                </>
+              );
+              const rowClass = "group -mx-2 flex items-center gap-3 rounded-2xl px-2 py-2 transition-colors";
+              return (
+                <li key={item.key} className="studio-rise" style={{ animationDelay: `${index * 55}ms` }}>
+                  {item.href ? (
+                    <Link href={item.href} className={`${rowClass} hover:bg-[#F5FBFA]`}>
+                      {body}
+                    </Link>
+                  ) : (
+                    <div className={rowClass}>{body}</div>
+                  )}
+                </li>
+              );
+            })}
+          </ol>
+        )
+      ) : events.length === 0 ? (
+        <EmptyState icon={CalendarDays} title="No upcoming events" hint="Publish an event and it will show up here with a countdown." />
+      ) : (
+        <ul className="mt-3 space-y-2">
+          {events.slice(0, 4).map((event) => {
+            const when = eventWhen(event);
+            return (
+              <li key={event.id}>
+                <Link href="/admin/events" className="group flex items-center gap-3 rounded-2xl border border-[#EEF3F7] px-3 py-2.5 transition-all hover:border-[#CDEFE8] hover:bg-[#F7FDFC]">
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#14B8A6] to-[#0F766E] text-white shadow-[0_8px_16px_-10px_rgba(15,118,110,0.9)]">
+                    <span className="text-center leading-none">
+                      <span className="block text-[15px] font-bold tabular-nums">{when.day}</span>
+                      <span className="block text-[9px] font-semibold uppercase tracking-wider opacity-90">{when.month}</span>
+                    </span>
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-[#0A2A43]">{event.title}</span>
+                    <span className="flex items-center gap-1 truncate text-[11.5px] text-slate-500">
+                      {when.label}
+                      {event.location ? (
+                        <>
+                          <span aria-hidden>·</span>
+                          <MapPin className="h-3 w-3 shrink-0" aria-hidden />
+                          <span className="truncate">{event.location}</span>
+                        </>
+                      ) : null}
+                    </span>
+                  </span>
+                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-[#0F766E]" aria-hidden />
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Insights + top amenities                                            */
+/* ------------------------------------------------------------------ */
+
+function ProgressRing({ value }: { value: number | null }) {
+  const radius = 20;
+  const circumference = 2 * Math.PI * radius;
+  const pct = value ?? 0;
+  return (
+    <svg viewBox="0 0 52 52" className="h-11 w-11 shrink-0 -rotate-90" aria-hidden>
+      <circle cx="26" cy="26" r={radius} fill="none" stroke="#E6F4F1" strokeWidth="7" />
+      <circle
+        cx="26"
+        cy="26"
+        r={radius}
+        fill="none"
+        stroke={TEAL}
+        strokeWidth="7"
+        strokeLinecap="round"
+        strokeDasharray={`${(pct / 100) * circumference} ${circumference}`}
+        className="transition-all duration-700"
+      />
+    </svg>
+  );
+}
+
+function Sparkline({ values, color = TEAL }: { values: number[]; color?: string }) {
+  const width = 72;
+  const height = 24;
+  const peak = Math.max(...values, 1);
+  const pts: [number, number][] = values.map((v, i) => [
+    2 + (i * (width - 4)) / Math.max(values.length - 1, 1),
+    height - 3 - (v / peak) * (height - 8),
+  ]);
+  const flat = values.every((v) => v === 0);
+  return (
+    <svg viewBox={`0 0 ${width} ${height}`} className="h-6 w-[4.5rem]" aria-hidden>
+      <path d={smoothPath(pts)} fill="none" stroke={flat ? "#D8E2EA" : color} strokeWidth="2" strokeLinecap="round" />
+      {!flat ? <circle cx={pts[pts.length - 1][0]} cy={pts[pts.length - 1][1]} r="2.5" fill={color} /> : null}
+    </svg>
+  );
+}
+
+type AmenitySort = "bookings" | "trend" | "name";
+
+function TopAmenities({ items }: { items: AdminDashboardAmenityUsage[] }) {
+  const [sort, setSort] = useState<AmenitySort>("bookings");
+  const [showAll, setShowAll] = useState(false);
+  const total = items.reduce((sum, item) => sum + item.bookings, 0);
+  const rows = useMemo(() => {
+    const ranked = items.map((item) => {
+      const recent = item.weekly.slice(-3).reduce((s, v) => s + v, 0);
+      const before = item.weekly.slice(0, 3).reduce((s, v) => s + v, 0);
+      return { ...item, trend: recent - before };
+    });
+    return ranked.sort((a, b) =>
+      sort === "name" ? a.name.localeCompare(b.name) : sort === "trend" ? b.trend - a.trend || b.bookings - a.bookings : b.bookings - a.bookings,
+    );
+  }, [items, sort]);
+  const peak = Math.max(...rows.map((row) => row.bookings), 1);
+  const visible = showAll ? rows : rows.slice(0, 4);
+
+  const header = (
+    <CardHeader
+      icon={Layers}
+      title="Top amenities"
+      subtitle="Bookings in the last 30 days"
+      action={
+        total > 0 ? (
+          <Dropdown
+            compact
+            ariaLabel="Sort amenities"
+            value={sort}
+            onChange={setSort}
+            options={[
+              { key: "bookings", label: "Most booked" },
+              { key: "trend", label: "Trending up" },
+              { key: "name", label: "A – Z" },
+            ]}
+          />
+        ) : (
+          <Link href="/admin/amenities" className="group inline-flex items-center gap-1 text-[12px] font-semibold text-[#0F766E] hover:text-[#0A2A43]">
+            Manage
+            <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" strokeWidth={2.4} aria-hidden />
+          </Link>
+        )
+      }
+    />
+  );
+
+  if (items.length === 0) {
+    return (
+      <>
+        {header}
+        <EmptyState icon={Dumbbell} title="No amenities yet" hint="Add amenities so residents can book them; rankings appear here." />
+      </>
+    );
+  }
+
+  if (total === 0) {
+    return (
+      <>
+        {header}
+        <div className="mt-4 flex items-center gap-3 rounded-2xl bg-gradient-to-r from-[#F2FBF9] to-[#F5F9FD] px-4 py-3 ring-1 ring-inset ring-[#E2F1EE]">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-white text-[#0F766E] shadow-sm ring-1 ring-[#DDF0EC]">
+            <CalendarDays className="h-4 w-4" strokeWidth={2.1} aria-hidden />
+          </span>
+          <p className="min-w-0 text-[12px] leading-snug text-slate-500">
+            <span className="font-semibold text-[#0A2A43]">No bookings in the last 30 days.</span> Share your amenities with residents to
+            get them used.
+          </p>
+        </div>
+        <ul className="mt-3 flex flex-wrap gap-2">
+          {items.slice(0, 8).map((item, index) => {
+            const Icon = getAmenityIcon(item.icon_key, item.name);
+            const tone = seriesAt(index);
+            return (
+              <li key={item.id}>
+                <Link
+                  href="/admin/amenities"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#E6EFF5] bg-white py-1 pl-1 pr-3 text-[11.5px] font-medium text-[#33536B] transition-all hover:-translate-y-px hover:border-[#CDEFE8] hover:text-[#0A2A43]"
+                >
+                  <span className="grid h-6 w-6 place-items-center rounded-full" style={{ background: tone.soft, color: tone.ink }}>
+                    <Icon size={12} strokeWidth={2.2} aria-hidden />
+                  </span>
+                  <span className="max-w-[9rem] truncate">{item.name}</span>
+                </Link>
+              </li>
+            );
+          })}
+        </ul>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {header}
+      <ol className="mt-3 space-y-1">
+        {visible.map((item, index) => {
+          const Icon = getAmenityIcon(item.icon_key, item.name);
+          const share = Math.round((item.bookings / total) * 100);
+          const tone = seriesAt(index);
+          return (
+            <li key={item.id} className="studio-rise" style={{ animationDelay: `${index * 50}ms` }}>
+              <Link
+                href="/admin/amenities"
+                className="group grid grid-cols-[1.25rem_2.25rem_minmax(0,1fr)_auto] items-center gap-3 rounded-2xl px-2 py-2 transition-colors hover:bg-[#F5FBFA] sm:grid-cols-[1.25rem_2.25rem_minmax(0,1fr)_4.5rem_4rem]"
+              >
+                <span className="text-center text-[11px] font-bold tabular-nums" style={{ color: index < 3 ? tone.ink : "#CBD5E1" }}>
+                  {index + 1}
+                </span>
+                <span className="grid h-9 w-9 place-items-center rounded-xl ring-1 ring-inset ring-black/5" style={{ background: tone.soft, color: tone.ink }}>
+                  <Icon size={16} strokeWidth={2} aria-hidden />
+                </span>
+                <span className="min-w-0">
+                  <span className="flex items-baseline justify-between gap-2">
+                    <span className="truncate text-[13px] font-semibold text-[#0A2A43]">{item.name}</span>
+                    <span className="shrink-0 text-[11.5px] tabular-nums text-slate-500">
+                      <span className="font-bold text-[#0A2A43]">{item.bookings}</span> · {share}%
+                    </span>
+                  </span>
+                  <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-[#EEF4F7]">
+                    <span
+                      className="block h-full rounded-full transition-[width] duration-700"
+                      style={{ width: `${Math.max((item.bookings / peak) * 100, item.bookings > 0 ? 4 : 0)}%`, background: tone.solid }}
+                    />
+                  </span>
+                </span>
+                <span className="hidden justify-center sm:flex">
+                  <Sparkline values={item.weekly} color={tone.solid} />
+                </span>
+                <span className="text-right">
+                  <DeltaPill value={item.trend} neutralLabel="Steady" />
+                </span>
+              </Link>
+            </li>
+          );
+        })}
+      </ol>
+      {rows.length > 4 ? (
+        <button
+          type="button"
+          onClick={() => setShowAll((current) => !current)}
+          className="mt-2 inline-flex items-center gap-1 self-start rounded-full px-2 py-1 text-[11.5px] font-semibold text-[#0F766E] hover:bg-[#F0FBF8]"
+        >
+          {showAll ? "Show less" : `Show ${rows.length - 4} more`}
+          <ChevronDown className={`h-3.5 w-3.5 transition-transform ${showAll ? "rotate-180" : ""}`} strokeWidth={2.4} aria-hidden />
+        </button>
+      ) : null}
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Studio                                                              */
+/* ------------------------------------------------------------------ */
+
+type GrowthRange = "3" | "6";
+type MixView = "all" | "top";
+
+function pendingBreakdown(actions: AdminDashboardData["pending_actions"]) {
+  const buckets = { Payments: 0, Members: 0, Content: 0, Other: 0 };
+  for (const action of actions ?? []) {
+    const type = action.type;
+    if (type.includes("payment") || type === "amenity_review" || type === "booking") buckets.Payments += 1;
+    else if (type.includes("member") || type === "unit_registration" || type === "community_admin") buckets.Members += 1;
+    else if (["notice", "event", "alert", "post"].includes(type)) buckets.Content += 1;
+    else buckets.Other += 1;
+  }
+  return [
+    { label: "Payments", value: buckets.Payments, color: NAVY },
+    { label: "Members", value: buckets.Members, color: TEAL },
+    { label: "Content", value: buckets.Content, color: AMBER },
+    { label: "Other", value: buckets.Other, color: "#94A3B8" },
+  ];
+}
+
+export function CommunityDashboardStudio({ data, adminName }: { data: AdminDashboardData; adminName: string }) {
+  const stats = data.stats;
+  const studio = data.studio ?? EMPTY_DASHBOARD_STUDIO;
+  const [growthRange, setGrowthRange] = useState<GrowthRange>("6");
+  const [mixView, setMixView] = useState<MixView>("all");
+
+  const growthAll = useMemo(
+    () => (data.member_growth ?? []).map((point) => ({ month: point.month.split(" ")[0], count: point.count })),
+    [data.member_growth],
+  );
+  const growth = growthRange === "3" ? growthAll.slice(-3) : growthAll;
+  const joinedInView = growth.reduce((sum, point) => sum + point.count, 0);
+  const thisMonthJoined = growthAll.at(-1)?.count ?? 0;
+  const lastMonthJoined = growthAll.at(-2)?.count ?? 0;
+
+  const mix = useMemo(() => {
+    const items = (data.request_mix ?? []).filter((item) => item.count > 0);
+    return mixView === "top" ? items.slice(0, 3) : items;
+  }, [data.request_mix, mixView]);
+
+  const weekly = studio.requests_weekly;
+  const thisMonthRequests = weekly.this_month.reduce((s, v) => s + v, 0);
+  const lastMonthRequests = weekly.last_month.reduce((s, v) => s + v, 0);
+  const requestDelta = lastMonthRequests > 0 ? Math.round(((thisMonthRequests - lastMonthRequests) / lastMonthRequests) * 100) : null;
+  const amenityTotal = studio.amenity_usage.reduce((sum, item) => sum + item.bookings, 0);
+
+  const invites = stats.invitation_sent_members ?? 0;
+  const inviteShare = stats.total_members + invites > 0 ? (invites / (stats.total_members + invites)) * 100 : 0;
+  const suspendedShare = stats.total_members > 0 ? (stats.banned_members / stats.total_members) * 100 : 0;
+  const breakdown = useMemo(() => pendingBreakdown(data.pending_actions), [data.pending_actions]);
+  const residentsPerUnit = studio.total_units > 0 ? (stats.total_members / studio.total_units).toFixed(1) : null;
+
+  const handleExport = () => {
+    const stamp = new Date().toISOString().slice(0, 10);
+    const rows: (string | number)[][] = [
+      ["Section", "Metric", "Value"],
+      ["Community", "Name", data.scope.label],
+      ["Overview", "Active members", stats.total_members],
+      ["Overview", "Pending invitations", invites],
+      ["Overview", "Pending approvals", stats.pending_approval_total],
+      ["Overview", "Suspended members", stats.banned_members],
+      ["Overview", "Units", studio.total_units],
+      ["Overview", "Open service requests", stats.open_reports],
+      ["Overview", "Resolution rate %", studio.resolution_rate ?? ""],
+      ...growthAll.map((p) => ["Member growth", p.month, p.count] as (string | number)[]),
+      ...(data.request_mix ?? []).map((p) => ["Requests by type", p.type, p.count] as (string | number)[]),
+      ...studio.amenity_usage.map((a) => ["Amenity bookings (30d)", a.name, a.bookings] as (string | number)[]),
+      ...weekly.this_month.map((v, i) => ["Requests this month", `Week ${i + 1}`, v] as (string | number)[]),
+      ...weekly.last_month.map((v, i) => ["Requests last month", `Week ${i + 1}`, v] as (string | number)[]),
+    ];
+    downloadCsv(`${data.scope.label.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-dashboard-${stamp}.csv`, rows);
+  };
+
+  return (
+    <div className="space-y-5">
+      <Hero adminName={adminName} community={data.scope.label} units={studio.total_units} residents={stats.total_members} />
+
+      <Toolbar generatedAt={data.generated_at} onExport={handleExport} />
+
+      {/* KPI row */}
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiCard
+          label="Active members"
+          value={stats.total_members}
+          icon={Users}
+          accent={TEAL_DEEP}
+          wash="#E6FAF6"
+          href="/admin/members"
+          caption={<DeltaPill value={thisMonthJoined} suffix=" this month" neutralLabel="No joins this month" />}
+          visual={growthAll.length ? <MiniBars values={growthAll.map((p) => p.count)} labels={growthAll.map((p) => p.month)} accent={TEAL} /> : null}
+        />
+        <KpiCard
+          label="Pending invitations"
+          value={invites}
+          icon={Mail}
+          accent={AMBER}
+          wash="#FEF3DC"
+          href="/admin/members"
+          caption={<span className="text-[11px] font-semibold text-slate-400">{invites > 0 ? "Sent, not joined yet" : "No invites outstanding"}</span>}
+          visual={<MiniRing pct={inviteShare} accent={AMBER} caption="of roster invited" />}
+        />
+        <KpiCard
+          label="Pending approvals"
+          value={stats.pending_approval_total}
+          icon={CheckCircle2}
+          accent={NAVY}
+          wash="#E8F1FA"
+          href="#review-queue"
+          alert={stats.pending_approval_total > 0}
+          caption={
+            <span className={`text-[11px] font-semibold ${stats.pending_approval_total > 0 ? "text-[#1B4F8A]" : "text-slate-400"}`}>
+              {stats.pending_approval_total > 0 ? "Review now →" : "All caught up"}
             </span>
+          }
+          visual={<MiniBreakdown parts={breakdown} />}
+        />
+        <KpiCard
+          label="Suspended members"
+          value={stats.banned_members}
+          icon={ShieldAlert}
+          accent="#E11D48"
+          wash="#FFEEF1"
+          href="/admin/members"
+          caption={<span className="text-[11px] font-semibold text-slate-400">{stats.banned_members > 0 ? "Access is paused" : "No one suspended"}</span>}
+          visual={<MiniRing pct={suspendedShare} accent="#F43F5E" caption="of members" />}
+        />
+      </div>
+
+      {/* Growth + request mix */}
+      <div id="studio-members" className="grid scroll-mt-24 gap-4 lg:grid-cols-[1.15fr_1fr]">
+        <section className={`${card} flex flex-col p-5 sm:p-6`}>
+          <CardHeader
+            icon={TrendingUp}
+            title="Member growth"
+            subtitle="New memberships over time"
+            action={
+              <Dropdown
+                compact
+                ariaLabel="Member growth range"
+                value={growthRange}
+                onChange={setGrowthRange}
+                options={[
+                  { key: "3", label: "Last 3 months" },
+                  { key: "6", label: "Last 6 months" },
+                ]}
+              />
+            }
+          />
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1">
+            <p className="text-[12px] text-slate-500">
+              <span className="text-[1.15rem] font-bold tabular-nums text-[#0A2A43]">{joinedInView}</span> joined in view
+            </p>
+            {lastMonthJoined > 0 || thisMonthJoined > 0 ? (
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#E6FAF6] px-2 py-0.5 text-[11px] font-bold text-[#0F766E]">
+                {thisMonthJoined >= lastMonthJoined ? <ArrowUpRight className="h-3 w-3" strokeWidth={2.8} /> : <ArrowDownRight className="h-3 w-3" strokeWidth={2.8} />}
+                {thisMonthJoined - lastMonthJoined >= 0 ? "+" : ""}
+                {thisMonthJoined - lastMonthJoined} vs last month
+              </span>
+            ) : null}
           </div>
           {growth.length === 0 ? (
-            <p className="mt-8 text-sm text-slate-400">No growth data for this period yet.</p>
+            <EmptyState icon={UserPlus} title="No growth data yet" hint="Monthly joins will chart here." />
           ) : (
-            <div className="mt-3">
-              <MemberGrowthChart data={growth} />
-            </div>
-          )}
-        </section>
-
-        <section className={`${surface} flex h-full flex-col p-4 lg:col-span-2 lg:p-5`}>
-          <div>
-            <h3 className="text-sm font-semibold text-[#0A2A43]">Member status</h3>
-            <p className="mt-0.5 text-[11px] text-slate-400">Approved, pending, and suspended</p>
-            <ActiveViewChip className="mt-1.5" range={range} focus={focus} mode="focus" />
-          </div>
-          {statusSlices.length === 0 ? (
-            <p className="mt-8 text-sm text-slate-400">No statuses in this slice.</p>
-          ) : (
-            <div className="relative mt-3 flex min-h-0 flex-1 flex-col gap-3 sm:flex-row sm:items-center">
-              <div className="relative mx-auto h-[10.25rem] w-[10.25rem] shrink-0 sm:mx-0">
-                <PremiumDonut slices={statusSlices} />
-                <div className="pointer-events-none absolute inset-0 grid place-items-center">
-                  <div className="rounded-full bg-white/95 px-3 py-2 text-center shadow-[0_8px_24px_-14px_rgba(15,42,67,0.35),inset_0_0_0_1px_#E8EEF4]">
-                    <p className="text-xl font-semibold leading-none tabular-nums text-[#0A2A43]">{donutTotal}</p>
-                    <p className="mt-0.5 text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">Total</p>
-                  </div>
+            <div className="relative mt-auto pt-2">
+              {joinedInView === 0 ? (
+                <div className="pointer-events-none absolute inset-x-0 top-[38%] z-10 flex -translate-y-1/2 justify-center">
+                  <Link
+                    href="/admin/members"
+                    className="pointer-events-auto inline-flex items-center gap-2 rounded-full border border-[#DDF3EF] bg-white/95 py-1.5 pl-1.5 pr-3.5 text-[11.5px] font-semibold text-[#33536B] shadow-[0_10px_24px_-16px_rgba(10,42,67,0.45)] backdrop-blur transition-colors hover:text-[#0F766E]"
+                  >
+                    <span className="grid h-6 w-6 place-items-center rounded-full bg-gradient-to-br from-[#14B8A6] to-[#0F766E] text-white">
+                      <UserPlus className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden />
+                    </span>
+                    No new members yet. Invite residents
+                    <ArrowRight className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden />
+                  </Link>
                 </div>
+              ) : null}
+              <div className={joinedInView === 0 ? "opacity-45" : ""}>
+                <MemberGrowthChart points={growth} quiet={joinedInView === 0} />
               </div>
-              <ul className="flex min-w-0 flex-1 flex-col gap-1.5">
-                {statusSlices.slice(0, 5).map((item, index) => {
-                  const share = donutTotal ? Math.round((item.count / donutTotal) * 100) : 0;
-                  const color = statusChartColor(item.type, index);
-                  return (
-                    <li key={item.type} className="grid grid-cols-[auto_minmax(0,1fr)_1.6rem_2.4rem] items-center gap-2">
-                      <span className="h-2 w-2 rounded-full" style={{ background: color }} aria-hidden />
-                      <span className="min-w-0">
-                        <span className="block truncate text-[12px] font-semibold capitalize text-[#0A2A43]">{item.type}</span>
-                        <span className="mt-1 block h-1.5 overflow-hidden rounded-full bg-[#EEF2F6]">
-                          <span
-                            className="block h-full rounded-full"
-                            style={{ width: `${Math.max(share, share > 0 ? 6 : 0)}%`, background: color }}
-                          />
-                        </span>
-                      </span>
-                      <span className="text-right text-[11px] font-semibold tabular-nums text-slate-500">{item.count}</span>
-                      <span className="text-right text-[12px] font-bold tabular-nums text-[#0A2A43]">{share}%</span>
-                    </li>
-                  );
-                })}
-              </ul>
             </div>
           )}
         </section>
-      </div>
 
-      <div className="grid gap-3 lg:grid-cols-2 lg:items-stretch">
-        <RequestMixCard items={data.request_mix ?? []} viewChip={viewChip} />
-        <EngagementCard cells={data.engagement ?? []} viewChip={viewChip} />
-      </div>
-
-      <div className="grid gap-3 lg:grid-cols-5">
-        <section className={`${surface} p-4 lg:col-span-3`}>
-          <h3 className="text-sm font-semibold text-[#0A2A43]">Community mix</h3>
-          <p className="mt-0.5 text-[11px] text-slate-400">Compare areas side by side</p>
-          <div className="mt-1.5">{viewChip}</div>
-          {visibleBars.length === 0 ? (
-            <p className="py-8 text-sm text-slate-400">Nothing to chart for this metric.</p>
-          ) : (
-            <PremiumBars items={visibleBars} />
-          )}
-        </section>
-        <section className={`${surface} p-4 lg:col-span-2`}>
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm font-semibold text-[#0A2A43]">Recent activity</h3>
-              <p className="mt-0.5 text-[11px] text-slate-400">Latest updates in your community</p>
-              <div className="mt-1.5">{viewChip}</div>
-            </div>
-            <Link href="/admin/activity" className="shrink-0 text-[11px] font-semibold text-[#1B4F8A]">View all</Link>
+        <section id="studio-requests" className={`${card} flex scroll-mt-24 flex-col p-5 sm:p-6`}>
+          <CardHeader
+            icon={PieChart}
+            title="Requests by type"
+            subtitle="Service requests and bills, all time"
+            action={
+              <Dropdown
+                compact
+                ariaLabel="Request types shown"
+                value={mixView}
+                onChange={setMixView}
+                options={[
+                  { key: "all", label: "All types" },
+                  { key: "top", label: "Top 3 types" },
+                ]}
+              />
+            }
+          />
+          <div className="mt-5 flex flex-1">
+            <RequestsDonut items={mix} />
           </div>
-          <ul className="mt-2">
-            {recent.length === 0 ? <li className="py-3 text-xs text-slate-400">No activity matches this feed and period.</li> : null}
-            {recent.map((item) => (
-              <li key={item.id} className="flex gap-2.5 border-b border-[#F4F7FB] py-2.5 last:border-0">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#14B8A6]" aria-hidden />
-                <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-[#0A2A43]">{item.description || item.action}</p>
-                  <p className="truncate text-[11px] text-slate-400">{item.user_name ?? "Community"} · {rel(item.created_at)}</p>
-                </div>
-              </li>
-            ))}
-          </ul>
         </section>
       </div>
 
-      <GoalsGlanceSection stats={stats} range={range} />
+      {/* Amenities + engagement */}
+      <div id="studio-amenities" className="grid scroll-mt-24 gap-4 lg:grid-cols-[1.05fr_1fr]">
+        <section className={`${card} flex flex-col p-5 sm:p-6`}>
+          <CardHeader
+            icon={Dumbbell}
+            title="Amenity utilization"
+            subtitle="Share of bookings across amenities"
+            action={
+              <span className="inline-flex h-7 items-center rounded-full border border-[#E3ECF3] bg-white px-2.5 text-[11px] font-semibold text-[#0A2A43]">
+                Last 30 days · <span className="ml-1 tabular-nums text-[#0F766E]">{amenityTotal}</span>
+              </span>
+            }
+          />
+          <div className="mt-4 flex min-w-0 flex-1">
+            <AmenityBars items={studio.amenity_usage} />
+          </div>
+        </section>
+
+        <section className={`${card} flex flex-col p-5 sm:p-6`}>
+          <CardHeader icon={Users} title="Community engagement" subtitle="Member activity by day & time" />
+          <div className="mt-4 flex min-w-0 flex-1">
+            <EngagementHeatmap cells={data.engagement ?? []} />
+          </div>
+        </section>
+      </div>
+
+      {/* Request trend + activity */}
+      <div id="studio-activity" className="grid scroll-mt-24 gap-4 lg:grid-cols-[1fr_1.05fr]">
+        <section className={`${card} flex flex-col p-5 sm:p-6`}>
+          <CardHeader
+            icon={TrendingUp}
+            title="Service request trends"
+            subtitle="Requests raised per week"
+            action={
+              <div className="hidden items-center gap-3 text-[11px] font-semibold text-slate-500 sm:flex">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-4 rounded-full bg-[#14B8A6]" /> This month
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-2 w-4 rounded-full bg-[#1B4F8A]" /> Last month
+                </span>
+              </div>
+            }
+          />
+          <div className="mt-3 flex flex-1 flex-col justify-center">
+            <RequestTrendChart thisMonth={weekly.this_month} lastMonth={weekly.last_month} />
+          </div>
+          <div className="mt-3 grid grid-cols-3 divide-x divide-[#EEF3F7] rounded-2xl bg-[#F7FAFC] py-2.5 ring-1 ring-inset ring-[#EEF3F7]">
+            {[
+              { label: "This month", value: thisMonthRequests, extra: requestDelta != null ? <DeltaPill value={requestDelta} suffix="%" neutralLabel="flat" /> : null },
+              { label: "Open now", value: stats.open_reports, extra: null },
+              { label: "Resolved", value: studio.requests_resolved, extra: null },
+            ].map((tile) => (
+              <div key={tile.label} className="px-3 text-center">
+                <p className="flex items-center justify-center gap-1.5 text-[1.05rem] font-bold tabular-nums text-[#0A2A43]">
+                  {tile.value}
+                  {tile.extra}
+                </p>
+                <p className="text-[10.5px] font-medium text-slate-500">{tile.label}</p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        <section className={`${card} flex flex-col p-5 sm:p-6`}>
+          <CardHeader
+            icon={Zap}
+            title="Recent activity & upcoming"
+            subtitle="What just happened and what is next"
+            action={
+              <Link href="/admin/activity" className="group inline-flex items-center gap-1 text-[12px] font-semibold text-[#0F766E] hover:text-[#0A2A43]">
+                View all
+                <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" strokeWidth={2.4} aria-hidden />
+              </Link>
+            }
+          />
+          <ActivityPanel requests={studio.recent_requests} logs={studio.activity_feed ?? data.recent_activity ?? []} events={studio.upcoming_events} />
+        </section>
+      </div>
+
+      {/* Insights + top amenities */}
+      <div className="grid gap-4 lg:grid-cols-[0.95fr_1.25fr]">
+        <section className={`${card} flex flex-col p-5 sm:p-6`}>
+          <CardHeader icon={ClipboardList} title="Community insights" subtitle="Key metrics at a glance" />
+          <div className="mt-4 grid flex-1 grid-cols-1 gap-2.5 min-[420px]:grid-cols-2">
+            {[
+              {
+                icon: Users,
+                tone: SERIES[0],
+                value: String(stats.total_members),
+                label: "Total residents",
+                extra: thisMonthJoined ? <DeltaPill value={thisMonthJoined} suffix=" new" /> : null,
+                href: "/admin/members",
+              },
+              {
+                icon: Building2,
+                tone: SERIES[1],
+                value: String(studio.total_units),
+                label: "Total units",
+                extra: residentsPerUnit ? <span className="text-[10.5px] font-semibold text-slate-400">{residentsPerUnit}/unit</span> : null,
+                href: "/admin/members",
+              },
+              {
+                icon: Wrench,
+                tone: SERIES[2],
+                value: String(studio.requests_tracked),
+                label: "Service requests",
+                extra: stats.open_reports > 0 ? <span className="text-[10.5px] font-bold text-[#B45309]">{stats.open_reports} open</span> : null,
+                href: "/admin/complaints",
+              },
+              {
+                icon: null,
+                tone: SERIES[0],
+                value: studio.resolution_rate == null ? "—" : `${studio.resolution_rate}%`,
+                label: "Resolution rate",
+                extra: null,
+                href: "/admin/complaints",
+              },
+            ].map((tile) => (
+              <Link
+                key={tile.label}
+                href={tile.href}
+                className="group flex items-center gap-3 rounded-2xl border border-[#EEF3F7] bg-[#FBFDFE] p-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#DCEBF2] hover:bg-white hover:shadow-[0_14px_26px_-20px_rgba(10,42,67,0.45)]"
+              >
+                {tile.icon ? (
+                  <span
+                    className="grid h-11 w-11 shrink-0 place-items-center rounded-xl transition-transform duration-300 group-hover:scale-105"
+                    style={{ background: tile.tone.soft, color: tile.tone.ink }}
+                  >
+                    <tile.icon className="h-5 w-5" strokeWidth={2} aria-hidden />
+                  </span>
+                ) : (
+                  <ProgressRing value={studio.resolution_rate} />
+                )}
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-baseline gap-x-1.5">
+                    <span className="text-[1.35rem] font-bold leading-none tracking-[-0.02em] tabular-nums text-[#0A2A43]">{tile.value}</span>
+                    {tile.extra}
+                  </p>
+                  <p className="mt-1 truncate text-[11.5px] font-medium text-slate-500">{tile.label}</p>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        <section className={`${card} flex flex-col p-5 sm:p-6`}>
+          <TopAmenities items={studio.amenity_usage} />
+        </section>
+      </div>
     </div>
   );
 }

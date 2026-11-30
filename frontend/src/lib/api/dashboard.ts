@@ -120,6 +120,59 @@ export interface AdminDashboardActivityLog {
   created_at: string;
 }
 
+export interface AdminDashboardAmenityUsage {
+  id: number;
+  name: string;
+  icon_key: string | null;
+  /** Bookings in the last 30 days (excludes cancelled / rejected). */
+  bookings: number;
+  /** Six weekly booking counts, oldest first. */
+  weekly: number[];
+}
+
+export interface AdminDashboardRecentRequest {
+  id: number;
+  title: string;
+  category: string;
+  status: string;
+  priority: string;
+  unit: string | null;
+  reporter: string | null;
+  created_at: string;
+}
+
+export interface AdminDashboardUpcomingEvent {
+  id: number;
+  title: string;
+  event_date: string | null;
+  event_time: string | null;
+  location: string | null;
+}
+
+export interface AdminDashboardStudio {
+  total_units: number;
+  amenity_usage: AdminDashboardAmenityUsage[];
+  requests_weekly: { this_month: number[]; last_month: number[] };
+  requests_tracked: number;
+  requests_resolved: number;
+  resolution_rate: number | null;
+  recent_requests: AdminDashboardRecentRequest[];
+  upcoming_events: AdminDashboardUpcomingEvent[];
+  /** Community activity without sign-in / session noise. */
+  activity_feed?: AdminDashboardActivityLog[];
+}
+
+export const EMPTY_DASHBOARD_STUDIO: AdminDashboardStudio = {
+  total_units: 0,
+  amenity_usage: [],
+  requests_weekly: { this_month: [0, 0, 0, 0, 0], last_month: [0, 0, 0, 0, 0] },
+  requests_tracked: 0,
+  requests_resolved: 0,
+  resolution_rate: null,
+  recent_requests: [],
+  upcoming_events: [],
+};
+
 export interface AdminDashboardData {
   scope: {
     community_id: number | null;
@@ -136,6 +189,8 @@ export interface AdminDashboardData {
   top_communities_by_members: AdminDashboardTopCommunityPoint[];
   recent_activity: AdminDashboardActivityLog[];
   pending_actions: AdminDashboardPendingAction[];
+  /** Community studio extras; absent on older API builds. */
+  studio?: AdminDashboardStudio;
   generated_at: string;
 }
 
@@ -157,6 +212,7 @@ export async function fetchAdminStats(params?: { community_id?: number }) {
     request_mix: data.request_mix ?? [],
     engagement: data.engagement ?? [],
     reports_trend: data.reports_trend ?? [],
+    studio: { ...EMPTY_DASHBOARD_STUDIO, ...(data.studio ?? {}) },
   };
 }
 
