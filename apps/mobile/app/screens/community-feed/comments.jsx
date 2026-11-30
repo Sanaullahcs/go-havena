@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import { View, Text, StyleSheet, TouchableOpacity, RefreshControl, Platform, ScrollView, Keyboard, Pressable } from "react-native";
 import LocaleTextInput from "../../../components/ui/locale-text-input";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 
@@ -31,6 +31,7 @@ import {
 import { getUser } from "../../../services/auth-session";
 import { openNeighborProfile } from "../../../services/profile-api";
 import { getProfileFields } from "../../../utils/profile-display";
+import { subscribeFeedPostUpdated } from "../../../services/feed-post-updates";
 import { validateFeedCommentForm, hasFieldErrors, LIMITS } from "../../../utils/form-validation";
 import { useTouchedFieldErrors } from "../../../hooks/use-touched-field-errors";
 import { sw, sf } from "../../../utils/responsive";
@@ -144,6 +145,7 @@ export default function FeedCommentsScreen() {
   const [replyTo, setReplyTo] = useState(null);
   const [expandedThreads, setExpandedThreads] = useState({});
   const { showFailure } = useApiAction();
+  const hasLoadedRef = useRef(false);
 
   const displayRows = useMemo(
     () => buildCommentDisplayRows(comments, expandedThreads),
@@ -181,6 +183,23 @@ export default function FeedCommentsScreen() {
     load();
     getUser().then(setCurrentUser);
   }, [load]);
+
+  useEffect(() => {
+    return subscribeFeedPostUpdated((updated) => {
+      if (String(updated.id) !== String(postId)) return;
+      setPost(updated);
+    });
+  }, [postId]);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasLoadedRef.current) {
+        hasLoadedRef.current = true;
+        return;
+      }
+      load(true);
+    }, [load]),
+  );
 
   const profileFields = getProfileFields(currentUser);
   const isSensitive = isSensitivePost(post);

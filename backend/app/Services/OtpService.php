@@ -35,29 +35,23 @@ class OtpService
         // Demo mailboxes are not real inboxes. Sending still hits a 550 and
         // the admin screen shows "could not send a verification email".
         if ($this->shouldSendMail() && ! $this->usesKnownTestCode($email)) {
-            try {
-                Mail::to($email)->send(new AuthOtpMail($code));
-            } catch (\Throwable $e) {
-                Log::error('Havena OTP mail failed', [
-                    'email' => $email,
-                    'error' => $e->getMessage(),
-                ]);
+            // Return the HTTP response before SMTP so slow/unreachable mail servers
+            // do not cause client timeouts on /auth/otp/request.
+            app()->terminating(function () use ($email, $code): void {
+                try {
+                    Mail::to($email)->send(new AuthOtpMail($code));
+                } catch (\Throwable $e) {
+                    Log::error('Havena OTP mail failed', [
+                        'email' => $email,
+                        'error' => $e->getMessage(),
+                    ]);
 
-                // Local/dev SMTP outages must not block login — OTP is already stored.
-                // Showcase addresses are not real mailboxes; the stored code (and 221322)
-                // must still open the sign-in screen. Everyone else is told the email failed.
-                if ($this->requiresMailDelivery() && ! $this->usesKnownTestCode($email)) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
-                        'message' => 'We could not send a verification email. Please try again.',
-                        'code' => 'OTP_MAIL_FAILED',
-                    ], 503));
+                    Log::warning('Havena OTP stored but email delivery failed', [
+                        'email' => $email,
+                        'environment' => app()->environment(),
+                    ]);
                 }
-
-                Log::warning('Havena OTP continuing without email delivery', [
-                    'email' => $email,
-                    'environment' => app()->environment(),
-                ]);
-            }
+            });
         }
 
         return $otp;

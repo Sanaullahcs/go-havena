@@ -218,7 +218,7 @@ function groupKeyForMenu(menuKey) {
   if (["feed", "updates", "communities", "units"].includes(menuKey)) return "community";
   if (["family", "invite", "approvals"].includes(menuKey)) return "people";
   if (
-    ["service-hub", "amenities", "bookings", "deals", "bills", "available-services", "complaints"].includes(menuKey)
+    ["service-hub", "amenities", "bookings", "deals", "bills", "available-services"].includes(menuKey)
   ) {
     return "services";
   }
@@ -538,14 +538,6 @@ function SideMenuPanel({ visible, onClose }) {
             "sliders",
             "services.availableServicesTitle",
             PropertyManagementRoutes.AVAILABLE_SERVICES,
-          )
-        : null,
-      user && !isGuestUser(user)
-        ? item(
-            "complaints",
-            "alert-circle",
-            "nav.complaints",
-            isCommunityAdmin(user) ? "/screens/admin-complaints" : "/screens/complaints",
           )
         : null,
     ].filter(Boolean);

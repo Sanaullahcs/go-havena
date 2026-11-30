@@ -2,7 +2,7 @@ import { Alert, Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { promptImageSourceAsync } from "../providers/image-source-picker-provider";
-import { persistUploadAsset } from "./upload-form-data";
+import { getLocalAssetByteSize, persistUploadAsset } from "./upload-form-data";
 import { resolveLibraryPicker } from "./gallery-image-options";
 import i18n from "../i18n";
 import { prepareNativeLocaleForSystemUI } from "./native-app-locale";
@@ -14,11 +14,29 @@ async function syncLocaleBeforeNativePicker() {
   });
 }
 
-function notifyError(showError, title, message) {
+async function notifyError(showError, title, message) {
   if (showError) {
-    return showError(title, message);
+    await showError(title, message);
+    return;
   }
   Alert.alert(title, message);
+}
+
+async function rejectOversizedImage(asset, options = {}) {
+  const { maxImageBytes, showError, errorTitle, errorMessage } = options;
+  if (!asset?.uri || !maxImageBytes) return asset;
+
+  const size = await getLocalAssetByteSize(asset);
+  if (size > 0 && size > maxImageBytes) {
+    await notifyError(
+      showError,
+      errorTitle || i18n.t("feed.createPost.addPhoto"),
+      errorMessage || i18n.t("feed.createPost.imageTooLarge"),
+    );
+    return null;
+  }
+
+  return asset;
 }
 
 const DEFAULT_PICKER = {
@@ -118,7 +136,14 @@ async function ensureCameraPermission(showError) {
  * Opens the camera, crops to a square when supported, returns the asset.
  */
 export async function takePhoto(onSuccess, options = {}) {
-  const { showError, documentPick = false, uploadBaseName = "document" } = options;
+  const {
+    showError,
+    documentPick = false,
+    uploadBaseName = "document",
+    maxImageBytes,
+    oversizeErrorTitle,
+    oversizeErrorMessage,
+  } = options;
   const pickerOptions = documentPick ? DOCUMENT_PICKER : DEFAULT_PICKER;
 
   try {
@@ -139,6 +164,13 @@ export async function takePhoto(onSuccess, options = {}) {
         asset = await finalizeDocumentAsset(asset, uploadBaseName, showError);
         if (!asset) return null;
       }
+      asset = await rejectOversizedImage(asset, {
+        maxImageBytes,
+        showError,
+        errorTitle: oversizeErrorTitle,
+        errorMessage: oversizeErrorMessage,
+      });
+      if (!asset) return null;
       onSuccess?.(asset);
       return asset;
     }
@@ -158,7 +190,14 @@ export async function takePhoto(onSuccess, options = {}) {
  * Opens Files / Documents and returns an image-shaped asset for uploads.
  */
 export async function pickImageFile(onSuccess, options = {}) {
-  const { showError, allowPdf = false, uploadBaseName = "document" } = options;
+  const {
+    showError,
+    allowPdf = false,
+    uploadBaseName = "document",
+    maxImageBytes,
+    oversizeErrorTitle,
+    oversizeErrorMessage,
+  } = options;
 
   try {
     const result = await DocumentPicker.getDocumentAsync({
@@ -199,6 +238,14 @@ export async function pickImageFile(onSuccess, options = {}) {
       if (!normalized) return null;
     }
 
+    normalized = await rejectOversizedImage(normalized, {
+      maxImageBytes,
+      showError,
+      errorTitle: oversizeErrorTitle,
+      errorMessage: oversizeErrorMessage,
+    });
+    if (!normalized) return null;
+
     onSuccess?.(normalized);
     return normalized;
   } catch (err) {
@@ -226,6 +273,9 @@ export async function pickImageFile(onSuccess, options = {}) {
  *   uploadBaseName?: string,
  *   cameraFirst?: boolean,
  *   preserveGalleryOriginal?: boolean,
+ *   maxImageBytes?: number,
+ *   oversizeErrorTitle?: string,
+ *   oversizeErrorMessage?: string,
  * }} [options]
  */
 export const pickImage = async (onSuccess, options = {}) => {
@@ -240,6 +290,9 @@ export const pickImage = async (onSuccess, options = {}) => {
     uploadBaseName = "document",
     cameraFirst = false,
     preserveGalleryOriginal = false,
+    maxImageBytes,
+    oversizeErrorTitle,
+    oversizeErrorMessage,
   } = options;
 
   const libraryPick = resolveLibraryPicker({
@@ -258,8 +311,13 @@ export const pickImage = async (onSuccess, options = {}) => {
             exif: true,
           }
         : DEFAULT_PICKER;
-  const fileOptions = { showError, allowPdf: allowPdf || documentPick, uploadBaseName };
-  const photoOptions = { showError, documentPick, uploadBaseName };
+  const sizeOptions = {
+    maxImageBytes,
+    oversizeErrorTitle,
+    oversizeErrorMessage,
+  };
+  const fileOptions = { showError, allowPdf: allowPdf || documentPick, uploadBaseName, ...sizeOptions };
+  const photoOptions = { showError, documentPick, uploadBaseName, ...sizeOptions };
 
   try {
     if (allowCamera || allowFile) {
@@ -295,6 +353,13 @@ export const pickImage = async (onSuccess, options = {}) => {
         asset = await finalizeDocumentAsset(asset, uploadBaseName, showError);
         if (!asset) return null;
       }
+      asset = await rejectOversizedImage(asset, {
+        maxImageBytes,
+        showError,
+        errorTitle: oversizeErrorTitle,
+        errorMessage: oversizeErrorMessage,
+      });
+      if (!asset) return null;
       onSuccess?.(asset);
       return asset;
     }

@@ -229,8 +229,8 @@ export async function handleAuthApiError(error, dialog, router, { phone, email }
   await dialog.showError(i18n.t("common.error"), message || i18n.t("auth.pleaseTryAgain"));
 }
 
-export async function showApiSuccess(dialog, title, message) {
-  await dialog.showSuccess(title, message);
+export async function showApiSuccess(dialog, title, message, actions) {
+  await dialog.showSuccess(title, message, actions);
 }
 
 export async function showNetworkErrorDialog(dialog) {

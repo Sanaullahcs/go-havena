@@ -1,5 +1,5 @@
 import axios from "axios";
-import api, { ApiError } from "./client";
+import api, { ApiError, apiError } from "./client";
 import { parseAccountBlockFromResponse } from "@/lib/auth/account-block";
 import type { CommunityAdminAccess } from "@/lib/auth/session";
 import { normalizeReferralCode } from "@/lib/auth/referral-storage";
@@ -54,7 +54,9 @@ function throwAuthError(err: unknown): never {
     const data = err.response?.data as Record<string, unknown> | undefined;
     const errors = data?.errors as Record<string, string[]> | undefined;
     const fieldMsg = errors?.email?.[0] ?? errors?.phone?.[0] ?? errors?.code?.[0] ?? errors?.referral_code?.[0];
-    const msg = fieldMsg ?? (typeof data?.message === "string" ? data.message : "Request failed.");
+    const msg =
+      fieldMsg ??
+      (typeof data?.message === "string" && data.message.trim() !== "" ? data.message : apiError(err));
     const block = parseAccountBlockFromResponse(data);
     const nested = data?.data as Record<string, unknown> | undefined;
     const code =

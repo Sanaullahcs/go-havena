@@ -9,7 +9,13 @@ import {
   Platform,
   StatusBar,
 } from "react-native";
-import React, { useCallback, useMemo, useState, useEffect, useRef } from "react";
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+  useEffect,
+  useRef,
+} from "react";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
@@ -45,18 +51,71 @@ import { navigateAppRoute } from "../../utils/app-navigation";
 import { arrowForward } from "../../utils/rtl";
 import i18n, { localizedField } from "../../i18n";
 import { useSessionUser } from "../../hooks/use-session-user";
-import { isHomeSectionEnabled, isResidentFeatureEnabled, serverFeatureFlags } from "../../constants/resident-features";
+import {
+  isHomeSectionEnabled,
+  isResidentFeatureEnabled,
+  serverFeatureFlags,
+} from "../../constants/resident-features";
 import { homeSectionEmptyHintKey } from "../../utils/home-section-empty-copy";
 
 const QUICK_ACTIONS = [
-  { id: "bills", titleKey: "home.qa.bills", icon: "credit-card", route: "/screens/bills", feature: null, highlight: true },
-  { id: "book", titleKey: "home.qa.book", icon: "home", route: PropertyManagementRoutes.AMENITY_SCREEN, feature: "amenities" },
-  { id: "sell", titleKey: "home.qa.sell", icon: "shopping-bag", route: MarketplaceRoutes.CREATE_LISTING, feature: "marketplace" },
-  { id: "feed", titleKey: "home.qa.feed", icon: "message-circle", route: "/screens/community-feed", feature: "feed" },
-  { id: "deals", titleKey: "home.qa.deals", icon: "percent", route: MarketplaceRoutes.DEALS, feature: "marketplace" },
-  { id: "wellness", titleKey: "home.qa.wellness", icon: "heart", route: "/(tabs)/wellness", feature: "wellness" },
-  { id: "docs", titleKey: "home.qa.docs", icon: "file-text", route: PropertyManagementRoutes.DOCUMENTS_SCREEN, feature: "documents" },
-  { id: "bookings", titleKey: "home.qa.bookings", icon: "clipboard", route: PropertyManagementRoutes.MY_BOOKING_SCREEN, feature: "bookings" },
+  {
+    id: "bills",
+    titleKey: "home.qa.bills",
+    icon: "credit-card",
+    route: "/screens/bills",
+    feature: null,
+    highlight: true,
+  },
+  {
+    id: "book",
+    titleKey: "home.qa.book",
+    icon: "home",
+    route: PropertyManagementRoutes.AMENITY_SCREEN,
+    feature: "amenities",
+  },
+  {
+    id: "sell",
+    titleKey: "home.qa.sell",
+    icon: "shopping-bag",
+    route: MarketplaceRoutes.CREATE_LISTING,
+    feature: "marketplace",
+  },
+  {
+    id: "feed",
+    titleKey: "home.qa.feed",
+    icon: "message-circle",
+    route: "/screens/community-feed",
+    feature: "feed",
+  },
+  {
+    id: "deals",
+    titleKey: "home.qa.deals",
+    icon: "percent",
+    route: MarketplaceRoutes.DEALS,
+    feature: "marketplace",
+  },
+  {
+    id: "wellness",
+    titleKey: "home.qa.wellness",
+    icon: "heart",
+    route: "/(tabs)/wellness",
+    feature: "wellness",
+  },
+  {
+    id: "docs",
+    titleKey: "home.qa.docs",
+    icon: "file-text",
+    route: PropertyManagementRoutes.DOCUMENTS_SCREEN,
+    feature: "documents",
+  },
+  {
+    id: "bookings",
+    titleKey: "home.qa.bookings",
+    icon: "clipboard",
+    route: PropertyManagementRoutes.MY_BOOKING_SCREEN,
+    feature: "bookings",
+  },
 ];
 
 function noticeFeatureKey(notice) {
@@ -78,7 +137,9 @@ function mapNoticeToHero(notice, t) {
     id: String(notice.id),
     badge: (() => {
       const label = t(`categories.${cat}`, { defaultValue: theme.label });
-      return String(i18n.language || "").startsWith("ar") ? label : label.toUpperCase();
+      return String(i18n.language || "").startsWith("ar")
+        ? label
+        : label.toUpperCase();
     })(),
     badgeIcon: theme.icon ?? "bell",
     title: localizedField(notice, "title") || notice.title || "",
@@ -86,13 +147,21 @@ function mapNoticeToHero(notice, t) {
       ? formatShortDate(notice.eventDate)
       : formatNoticeRelativeTime(notice),
     timeStart: notice.eventTime ? formatDisplayTime12h(notice.eventTime) : "",
-    timeEnd: notice.eventTimeEnd ? formatDisplayTime12h(notice.eventTimeEnd) : "",
+    timeEnd: notice.eventTimeEnd
+      ? formatDisplayTime12h(notice.eventTimeEnd)
+      : "",
     imageUrl: notice.imageUrl,
     notice,
   };
 }
 
-function NoticeHeroCard({ item, cardWidth, heroHeight, onPress, onImagePress }) {
+function NoticeHeroCard({
+  item,
+  cardWidth,
+  heroHeight,
+  onPress,
+  onImagePress,
+}) {
   const { t, i18n } = useTranslation();
   const arabic = String(i18n.language || "").startsWith("ar");
   const [imageFailed, setImageFailed] = useState(false);
@@ -153,11 +222,17 @@ function NoticeHeroCard({ item, cardWidth, heroHeight, onPress, onImagePress }) 
       <View style={[styles.heroCopy, { pointerEvents: "box-none" }]}>
         <Pressable
           onPress={onPress}
-          style={({ pressed }) => [styles.heroCopyInner, pressed && { opacity: 0.85 }]}
+          style={({ pressed }) => [
+            styles.heroCopyInner,
+            pressed && { opacity: 0.85 },
+          ]}
         >
           <View style={styles.badge}>
             <Feather name={item.badgeIcon} size={sf(10)} color={T.teal} />
-            <Text style={[styles.badgeText, arabic && styles.badgeTextAr]} numberOfLines={1}>
+            <Text
+              style={[styles.badgeText, arabic && styles.badgeTextAr]}
+              numberOfLines={1}
+            >
               {item.badge}
             </Text>
           </View>
@@ -172,8 +247,15 @@ function NoticeHeroCard({ item, cardWidth, heroHeight, onPress, onImagePress }) 
 
           {hasSchedule ? (
             <View style={styles.dateLine}>
-              <Feather name="calendar" size={sf(12)} color="rgba(209,250,245,0.6)" />
-              <Text style={[styles.dateText, arabic && styles.dateTextAr]} numberOfLines={1}>
+              <Feather
+                name="calendar"
+                size={sf(12)}
+                color="rgba(209,250,245,0.6)"
+              />
+              <Text
+                style={[styles.dateText, arabic && styles.dateTextAr]}
+                numberOfLines={1}
+              >
                 {item.dateLabel}
                 {item.dateLabel && item.timeStart ? "  ·  " : ""}
                 {item.timeStart}
@@ -183,7 +265,10 @@ function NoticeHeroCard({ item, cardWidth, heroHeight, onPress, onImagePress }) 
           ) : null}
 
           <View style={styles.ctaBtn}>
-            <Text style={[styles.ctaText, arabic && styles.ctaTextAr]} numberOfLines={1}>
+            <Text
+              style={[styles.ctaText, arabic && styles.ctaTextAr]}
+              numberOfLines={1}
+            >
               {t("notices.viewDetails")}
             </Text>
             <Feather name={arrowForward()} size={sf(12)} color="#fff" />
@@ -212,8 +297,14 @@ function QuickActionsRow() {
   const frame = useHomeFrame();
   const sessionUser = useSessionUser();
   const guest = isGuestUser(sessionUser);
-  const { summary: bills, refresh: refreshBills } = useBillsSummary({ enabled: PAY_BILLS_ENABLED && !guest });
-  useFocusEffect(useCallback(() => { void refreshBills(); }, [refreshBills]));
+  const { summary: bills, refresh: refreshBills } = useBillsSummary({
+    enabled: PAY_BILLS_ENABLED && !guest,
+  });
+  useFocusEffect(
+    useCallback(() => {
+      void refreshBills();
+    }, [refreshBills]),
+  );
   // Home badge: unit-service bills only (not amenity shared bills or utilities).
   const billsDue = bills?.groups?.unit?.count ?? 0;
   const billsOverdue = (bills?.groups?.unit?.overdue ?? 0) > 0;
@@ -230,11 +321,18 @@ function QuickActionsRow() {
     return isResidentFeatureEnabled(sessionUser, item.feature);
   });
   const gap = frame.size(4);
-  const fitW = actions.length > 0 ? (frame.contentWidth - gap * (actions.length - 1)) / actions.length : 0;
+  const fitW =
+    actions.length > 0
+      ? (frame.contentWidth - gap * (actions.length - 1)) / actions.length
+      : 0;
   // Tile floor is wide enough for "Amenities" on a Pro Max. The label uses the
   // same scale as the tile, so the last letter stays on the first line.
-  const tileW = Math.min(frame.size(86), Math.max(frame.size(74), Math.floor(fitW)));
-  const rowWidth = actions.length * tileW + Math.max(0, actions.length - 1) * gap;
+  const tileW = Math.min(
+    frame.size(86),
+    Math.max(frame.size(74), Math.floor(fitW)),
+  );
+  const rowWidth =
+    actions.length * tileW + Math.max(0, actions.length - 1) * gap;
   const centerRow = actions.length > 0 && rowWidth <= frame.contentWidth;
   const labelSize = frame.size(10.5);
   const labelLine = arabic ? frame.size(16) : frame.size(14);
@@ -309,7 +407,9 @@ function QuickActionsRow() {
               <View style={[styles.qaIconSlot, { width: tileW }]}>
                 {item.highlight ? (
                   <LinearGradient
-                    colors={billsOverdue ? ["#EF4B23", "#C23812"] : [T.navy, T.teal]}
+                    colors={
+                      billsOverdue ? ["#EF4B23", "#C23812"] : [T.navy, T.teal]
+                    }
                     start={{ x: 0, y: 0 }}
                     end={{ x: 1, y: 1 }}
                     style={styles.qaIcon}
@@ -338,7 +438,12 @@ function QuickActionsRow() {
                 style={[
                   styles.qaLabel,
                   arabic && styles.qaLabelAr,
-                  { width: tileW, maxWidth: tileW, fontSize: labelSize, lineHeight: labelLine },
+                  {
+                    width: tileW,
+                    maxWidth: tileW,
+                    fontSize: labelSize,
+                    lineHeight: labelLine,
+                  },
                 ]}
                 numberOfLines={labelLines}
                 adjustsFontSizeToFit={!arabic}
@@ -374,7 +479,13 @@ export default function Notices({ items = [], noticesLoaded = false }) {
     () =>
       items
         // Hero is notices + alerts only; events belong in Happening Soon.
-        .filter((n) => n && n.id && String(n.category ?? "").toLowerCase() !== "event" && !n.isEvent)
+        .filter(
+          (n) =>
+            n &&
+            n.id &&
+            String(n.category ?? "").toLowerCase() !== "event" &&
+            !n.isEvent,
+        )
         .filter((n) => isHomeSectionEnabled(sessionUser, noticeFeatureKey(n)))
         .slice(0, 7)
         .map((n) => mapNoticeToHero(n, t)),
@@ -421,9 +532,7 @@ export default function Notices({ items = [], noticesLoaded = false }) {
   const onHeroScroll = useCallback(
     (event) => {
       if (!carouselItems.length) return;
-      const index = Math.round(
-        event.nativeEvent.contentOffset.x / screenWidth,
-      );
+      const index = Math.round(event.nativeEvent.contentOffset.x / screenWidth);
       const next = Math.min(Math.max(index, 0), carouselItems.length - 1);
       activeIndexRef.current = next;
       setActiveIndex(next);
@@ -467,7 +576,14 @@ export default function Notices({ items = [], noticesLoaded = false }) {
         />
       </View>
     ),
-    [screenWidth, cardWidth, heroHeight, frame.sideInset, openNotice, openImage],
+    [
+      screenWidth,
+      cardWidth,
+      heroHeight,
+      frame.sideInset,
+      openNotice,
+      openImage,
+    ],
   );
 
   return (
@@ -500,8 +616,14 @@ export default function Notices({ items = [], noticesLoaded = false }) {
             }}
             keyExtractor={(item) => item.id}
             renderItem={renderHero}
-            style={[styles.heroFlatList, { height: heroHeight, width: screenWidth }]}
-            contentContainerStyle={[styles.heroFlatListContent, { height: heroHeight }]}
+            style={[
+              styles.heroFlatList,
+              { height: heroHeight, width: screenWidth },
+            ]}
+            contentContainerStyle={[
+              styles.heroFlatListContent,
+              { height: heroHeight },
+            ]}
             getItemLayout={(_, index) => ({
               length: screenWidth,
               offset: screenWidth * index,
@@ -520,7 +642,12 @@ export default function Notices({ items = [], noticesLoaded = false }) {
           ) : null}
         </View>
       ) : noticesLoaded ? (
-        <View style={[styles.heroEmptyWrap, { width: "100%", paddingHorizontal: frame.sideInset }]}>
+        <View
+          style={[
+            styles.heroEmptyWrap,
+            { width: "100%", paddingHorizontal: frame.sideInset },
+          ]}
+        >
           <HomeSectionEmpty
             icon="bell"
             message={t("home.noNotices")}
@@ -585,7 +712,12 @@ const styles = StyleSheet.create({
     backgroundColor: T.navy,
     ...(Platform.OS === "ios"
       ? {
-          ...rnShadow({ color: T.navy, offset: { width: 0, height: 6 }, opacity: 0.2, radius: 16 }),
+          ...rnShadow({
+            color: T.navy,
+            offset: { width: 0, height: 6 },
+            opacity: 0.2,
+            radius: 16,
+          }),
           borderCurve: "continuous",
         }
       : { elevation: 6 }),
@@ -667,11 +799,10 @@ const styles = StyleSheet.create({
   },
   heroTitle: {
     fontFamily: Fonts.bold,
-    fontSize: sf(14.5),
-    lineHeight: sf(20),
+    lineHeight: sf(22),
     color: "#FFFFFF",
     fontWeight: "700",
-    marginBottom: sw(6),
+    marginBottom: sw(3),
     flexShrink: 1,
     writingDirection: "auto",
   },

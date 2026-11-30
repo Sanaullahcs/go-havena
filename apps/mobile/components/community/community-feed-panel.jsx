@@ -32,6 +32,10 @@ import { useTranslation } from "react-i18next";
 import { getUser } from "../../services/auth-session";
 import { useApiAction } from "../../hooks/use-api-action";
 import { getFeedEmptyMessage } from "../../hooks/use-community-feed";
+import {
+  mergeFeedPostIntoList,
+  subscribeFeedPostUpdated,
+} from "../../services/feed-post-updates";
 import { getFeedTagTheme } from "../../constants/feed-theme";
 import { openNeighborProfile } from "../../services/profile-api";
 import { useNow } from "../../hooks/use-now";
@@ -139,6 +143,13 @@ export default function CommunityFeedPanel() {
     load();
     getUser().then(setCurrentUser);
   }, [load]);
+
+  useEffect(() => {
+    return subscribeFeedPostUpdated((updated) => {
+      setPosts((prev) => mergeFeedPostIntoList(prev, updated));
+      setPollPosts((prev) => mergeFeedPostIntoList(prev, updated));
+    });
+  }, []);
 
   useEffect(() => {
     if (!showingPolls) return;

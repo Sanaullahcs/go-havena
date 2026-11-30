@@ -78,28 +78,31 @@ export default function FeedPostOptions({ post, onDeleted, onReported, onUserBlo
     if (!post?.id) return;
     router.push({
       pathname: "/screens/create-post",
-      params: { postId: String(post.id) },
+      params: {
+        postId: String(post.id),
+        ...(isPoll ? { poll: "1" } : {}),
+      },
     });
-  }, [post?.id, router]);
+  }, [isPoll, post?.id, router]);
 
   const handleDelete = useCallback(async () => {
     if (!post?.id) return;
     const choice = await dialog.showConfirm(
-      t("feed.options.deletePost"),
-      t("feed.options.deleteConfirm"),
+      isPoll ? t("feed.options.deletePoll") : t("feed.options.deletePost"),
+      isPoll ? t("feed.options.deleteConfirmPoll") : t("feed.options.deleteConfirm"),
       { confirmLabel: t("common.delete"), cancelLabel: t("common.cancel"), destructive: true },
     );
     if (choice !== "confirm") return;
 
     const result = await runAction({
       action: () => deletePost(post.id),
-      successTitle: t("feed.options.postDeleted"),
-      successMessage: t("feed.options.postDeletedMsg"),
+      successTitle: isPoll ? t("feed.options.pollDeleted") : t("feed.options.postDeleted"),
+      successMessage: isPoll ? t("feed.options.pollDeletedMsg") : t("feed.options.postDeletedMsg"),
       silentSuccess: false,
     });
     if (result === null) return;
     onDeleted?.(post.id);
-  }, [dialog, onDeleted, post?.id, router, runAction, t]);
+  }, [dialog, isPoll, onDeleted, post?.id, runAction, t]);
 
   const handleBlock = useCallback(async () => {
     const userId = getBlockableUserId(
@@ -164,15 +167,15 @@ export default function FeedPostOptions({ post, onDeleted, onReported, onUserBlo
       list.push(
         {
           id: "edit",
-          label: t("feed.options.editPost"),
+          label: isPoll ? t("feed.options.editPoll") : t("feed.options.editPost"),
           icon: "create-outline",
           tone: "primary",
-          hidden: post?.category === "poll" || Boolean(post?.poll),
+          hidden: isPoll ? !post?.poll?.can_edit : !isMine,
           onPress: handleEdit,
         },
         {
           id: "delete",
-          label: t("feed.options.deletePost"),
+          label: isPoll ? t("feed.options.deletePoll") : t("feed.options.deletePost"),
           icon: "trash-outline",
           tone: "danger",
           onPress: handleDelete,
@@ -202,7 +205,9 @@ export default function FeedPostOptions({ post, onDeleted, onReported, onUserBlo
   }, [canReport, hasImage, isMine, isPoll, canBlock, handleDownload, handleEdit, handleDelete, handleBlock, t]);
 
   const optionsMessage = useMemo(() => {
-    if (isMine) return t("feed.options.ownOptionsMessage");
+    if (isMine) {
+      return isPoll ? t("feed.options.ownOptionsMessagePoll") : t("feed.options.ownOptionsMessage");
+    }
     if (isCommunityTeamAuthor(post) || post?.can_report === false) {
       return isPoll
         ? t("feed.options.optionsMessageAdminPoll")

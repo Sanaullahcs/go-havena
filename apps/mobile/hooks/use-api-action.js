@@ -14,18 +14,23 @@ export function useApiAction() {
       action,
       successTitle = i18n.t("apiAction.success"),
       successMessage = i18n.t("apiAction.doneSuccessfully"),
+      successActions,
       errorTitle = i18n.t("apiAction.actionFailed"),
       silentSuccess = false,
+      onSuccessBeforeDialog = false,
       onSuccess,
     }) => {
       try {
         const result = await action();
+        if (onSuccess && onSuccessBeforeDialog) {
+          await onSuccess(result);
+        }
         if (!silentSuccess) {
           const message =
             typeof successMessage === "function" ? successMessage(result) : successMessage;
-          await showApiSuccess(dialog, successTitle, message);
+          await showApiSuccess(dialog, successTitle, message, successActions);
         }
-        if (onSuccess) {
+        if (onSuccess && !onSuccessBeforeDialog) {
           await onSuccess(result);
         }
         return result;

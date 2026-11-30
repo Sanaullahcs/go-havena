@@ -1,5 +1,17 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, Pressable, Keyboard, Modal, Platform, ScrollView, useWindowDimensions } from "react-native";
+import {
+  View,
+  Text,
+  StyleSheet,
+  TouchableOpacity,
+  Pressable,
+  Keyboard,
+  Modal,
+  Platform,
+  ScrollView,
+  useWindowDimensions,
+  ActivityIndicator,
+} from "react-native";
 import LocaleTextInput from "../../../components/ui/locale-text-input";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
@@ -11,10 +23,22 @@ import { Colors, Layout } from "../../../constants/tokens";
 import { Image } from "expo-image";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { useRouter, useLocalSearchParams, useFocusEffect } from "expo-router";
-import { createPost, fetchPost, POST_TYPE_OPTIONS, parsePostBodyForEdit, updatePost, uploadPostImage } from "../../../services/feed-api";
+import {
+  buildPostStoredContent,
+  createPost,
+  feedPostMetadataOverhead,
+  fetchPost,
+  isPollPost,
+  POST_TYPE_OPTIONS,
+  parsePostBodyForEdit,
+  updatePollPost,
+  updatePost,
+  uploadPostImage,
+} from "../../../services/feed-api";
 import { fetchMe } from "../../../services/profile-api";
 import { getProfileFields } from "../../../utils/profile-display";
 import { ensureFeedCommunityContext } from "../../../services/feed-context";
+import { publishFeedPostUpdated } from "../../../services/feed-post-updates";
 import { getUser } from "../../../services/auth-session";
 import { useSubmitLock } from "../../../hooks/use-submit-lock";
 import { useTouchedFieldErrors } from "../../../hooks/use-touched-field-errors";
@@ -24,6 +48,7 @@ import PostImageCropSheet from "../../../components/feed/post-image-crop-sheet";
 import { sw, sf, hp } from "../../../utils/responsive";
 import { androidFeelingSheetMetrics } from "../../../utils/feeling-sheet-layout";
 import { hasFieldErrors, LIMITS, validateFeedPostForm } from "../../../utils/form-validation";
+import { getApiErrorCode, isNetworkLikeError } from "../../../utils/api-error-core";
 import GuestFeatureErrorState from "../../../components/guest/guest-permission-denied-state";
 import { isFeatureAccessBlockedError } from "../../../utils/guest-permission-errors";
 import { resolveLoadRestriction } from "../../../utils/account-access-sync";
@@ -32,7 +57,7 @@ import { syncKeyboardForFocusedInput } from "../../../utils/native-app-locale";
 import { rnShadow } from "../../../utils/shadow";
 import PollDurationPicker, { DEFAULT_POLL_DURATION } from "../../../components/feed/poll-duration-picker";
 import PollVotingMethodPicker from "../../../components/feed/poll-voting-method-picker";
-import { toPollDurationApiPayload } from "../../../utils/poll-duration";
+import { pollDurationFromApi, toPollDurationApiPayload } from "../../../utils/poll-duration";
 
 const TYPE_ICONS = {
   Recommendations: "star",
@@ -87,15 +112,21 @@ const POLL_INPUT_TEXT = {
 export default function CreatePost() {
   const router = useRouter();
   const { t } = useTranslation();
-  const { category: categoryParam, postId: postIdParam } = useLocalSearchParams();
+  const { category: categoryParam, postId: postIdParam, poll: pollParam } = useLocalSearchParams();
   const editPostId = postIdParam ? String(Array.isArray(postIdParam) ? postIdParam[0] : postIdParam) : null;
   const isEditing = Boolean(editPostId);
-  const initialCategory = VALID_CATEGORIES.has(String(categoryParam))
-    ? String(categoryParam)
-    : "general";
+  const pollRouteHint =
+    String(Array.isArray(pollParam) ? pollParam[0] : pollParam ?? "").trim() === "1";
+  const initialCategory =
+    isEditing && pollRouteHint
+      ? "poll"
+      : VALID_CATEGORIES.has(String(categoryParam))
+        ? String(categoryParam)
+        : "general";
   const { language: appLanguage } = useLanguage();
   const { submitting, run } = useSubmitLock();
-  const { showFailure } = useApiAction();
+  const { showFailure, dialog } = useApiAction();
+  const [pollEditScope, setPollEditScope] = useState("full");
   const [postText, setPostText] = useState("");
   const [showDone, setShowDone] = useState(false);
   const [successModal, setSuccessModal] = useState(false);
@@ -176,6 +207,31 @@ export default function CreatePost() {
         const post = await fetchPost(editPostId);
         if (cancelled || !post) return;
 
+        if (isPollPost(post)) {
+          const scope = post.poll?.edit_scope ?? "none";
+          if (scope === "none" || post.poll?.closed) {
+            await showFailure(t("feed.createPost.pollCannotEdit"), {
+              message: post.poll?.closed
+                ? t("feed.createPost.pollClosedNoEdit")
+                : t("feed.createPost.pollEditNotAllowed"),
+            });
+            router.back();
+            return;
+          }
+          setSelectedCategory("poll");
+          setPollEditScope(scope);
+          setPollQuestion(post.poll?.question ?? post.body ?? "");
+          setPollDescription(post.poll?.description ?? "");
+          setPollOptions(
+            (post.poll?.options ?? []).length
+              ? post.poll.options.map((option) => option.label ?? "")
+              : ["", ""],
+          );
+          setPollVotingMethod(post.poll?.voting_method === "multiple" ? "multiple" : "single");
+          setPollDuration(pollDurationFromApi(post.poll));
+          return;
+        }
+
         const parsed = parsePostBodyForEdit(post.content ?? post.body ?? "");
         setPostText(parsed.text);
         setFeeling(parsed.feeling);
@@ -207,12 +263,37 @@ export default function CreatePost() {
   );
 
   const isPoll = selectedCategory === "poll";
-  // Poll is always in POST_TYPE_OPTIONS (6th chip). Only hide while editing — polls cannot be edited.
+  const editingPoll = isEditing && (pollRouteHint || isPoll);
+  const pollFieldsLocked = isEditing && isPoll && pollEditScope === "description_only";
   const postTypeOptions = isEditing
     ? POST_TYPE_OPTIONS.filter((option) => option.category !== "poll")
     : POST_TYPE_OPTIONS;
+  const photoCaption = attachedImage?.uri ? t("feed.createPost.sharedPhoto") : "";
+  const hasComposeBase = Boolean(postText.trim() || photoCaption);
+  const metadataOverhead = useMemo(
+    () => feedPostMetadataOverhead({ feeling, location, hasComposeBase, t }),
+    [feeling, location, hasComposeBase, t],
+  );
+  const bodyCharLimit = Math.max(0, LIMITS.feedPost - metadataOverhead);
+
   const liveErrors = useMemo(() => {
-    if (!isPoll) return validateFeedPostForm({ body: postText, hasImage: Boolean(attachedImage) });
+    if (!isPoll) {
+      return validateFeedPostForm({
+        body: postText,
+        hasImage: Boolean(attachedImage),
+        metadataOverhead,
+      });
+    }
+    if (pollFieldsLocked) {
+      const errors = {};
+      if (pollDescription.trim().length > 500) {
+        errors.description = t("validation.maxChars", {
+          field: t("feed.createPost.pollDescription"),
+          max: 500,
+        });
+      }
+      return errors;
+    }
     const errors = {};
     if (!pollQuestion.trim()) errors.body = t("feed.createPost.pollNeedQuestion");
     else if (pollQuestion.trim().length > 200) {
@@ -231,7 +312,7 @@ export default function CreatePost() {
       errors.description = t("validation.maxChars", { field: t("feed.createPost.pollDescription"), max: 500 });
     }
     return errors;
-  }, [attachedImage, isPoll, pollDescription, pollOptions, pollQuestion, postText, t]);
+  }, [attachedImage, isPoll, metadataOverhead, pollDescription, pollFieldsLocked, pollOptions, pollQuestion, postText, t]);
 
   const previousCategoryRef = useRef(selectedCategory);
   useEffect(() => {
@@ -284,6 +365,9 @@ export default function CreatePost() {
         promptMessage: t("feed.createPost.photoPrompt"),
         showError: (title, message) => showFailure(title, { message }),
         preserveGalleryOriginal: true,
+        maxImageBytes: LIMITS.postImageMaxBytes,
+        oversizeErrorTitle: t("feed.createPost.addPhoto"),
+        oversizeErrorMessage: t("feed.createPost.imageTooLarge"),
       });
       if (asset?.uri) {
         setAttachedImage(asset);
@@ -330,15 +414,38 @@ export default function CreatePost() {
       }
 
       if (isPoll) {
+        const pollPayload = pollFieldsLocked
+          ? {
+              description: pollDescription.trim(),
+              ...toPollDurationApiPayload(pollDuration),
+            }
+          : {
+              question: pollQuestion.trim(),
+              description: pollDescription.trim(),
+              ...toPollDurationApiPayload(pollDuration),
+              voting_method: pollVotingMethod,
+              options: pollOptions.map((option) => option.trim()).filter(Boolean),
+            };
+
+        if (isEditing) {
+          if (pollFieldsLocked) {
+            const choice = await dialog.showConfirm(
+              t("feed.createPost.pollEditConfirmTitle"),
+              t("feed.createPost.pollEditConfirmMsg"),
+              { confirmLabel: t("common.save"), cancelLabel: t("common.cancel") },
+            );
+            if (choice !== "confirm") return;
+          }
+          const { message, post: updatedPost } = await updatePollPost(editPostId, pollPayload);
+          if (updatedPost) publishFeedPostUpdated(updatedPost);
+          setSuccessMessage(message);
+          setSuccessModal(true);
+          return;
+        }
+
         const { message } = await createPost({
           category: "poll",
-          poll: {
-            question: pollQuestion.trim(),
-            description: pollDescription.trim(),
-            ...toPollDurationApiPayload(pollDuration),
-            voting_method: pollVotingMethod,
-            options: pollOptions.map((option) => option.trim()).filter(Boolean),
-          },
+          poll: pollPayload,
         });
         setSuccessMessage(message);
         setSuccessModal(true);
@@ -358,20 +465,28 @@ export default function CreatePost() {
         removeImage = true;
       }
 
-      const base = postText.trim() || (attachedImage?.uri ? t("feed.createPost.sharedPhoto") : "");
-      const extras = [];
-      if (feeling) extras.push(`— ${t("feed.createPost.feeling", { label: t(`feed.createPost.feelings.${feeling.labelKey}`) })} ${feeling.emoji}`);
-      if (location) extras.push(`📍 ${location}`);
-      const content = [base, ...extras].filter(Boolean).join("\n");
+      const content = buildPostStoredContent({
+        text: postText,
+        feeling,
+        location,
+        photoCaption: attachedImage?.uri ? photoCaption : "",
+        t,
+      });
+      if (content.length > LIMITS.feedPost) {
+        throw new Error(
+          t("validation.maxChars", { field: t("validation.fields.post"), max: LIMITS.feedPost }),
+        );
+      }
 
       if (isEditing) {
-        const { message } = await updatePost(editPostId, {
+        const { message, post: updatedPost } = await updatePost(editPostId, {
           content,
           category: selectedCategory,
           language: appLanguage,
           imageUrl,
           removeImage,
         });
+        if (updatedPost) publishFeedPostUpdated(updatedPost);
         setSuccessMessage(message);
       } else {
         const { message } = await createPost({
@@ -385,7 +500,22 @@ export default function CreatePost() {
 
       setSuccessModal(true);
     }).catch(async (err) => {
-      await showFailure(isEditing ? t("feed.createPost.couldNotUpdate") : t("feed.createPost.couldNotPost"), err);
+      const code = getApiErrorCode(err);
+      const isConnectivityFailure =
+        isNetworkLikeError(err) || code === "TIMEOUT" || code === "NETWORK_ERROR" || err?.status === 408;
+
+      if (isConnectivityFailure) {
+        await dialog.showError(
+          t("onboarding.noInternetConnection"),
+          t("feed.createPost.noInternetConnection"),
+        );
+        return;
+      }
+
+      await showFailure(
+        isEditing ? t("feed.createPost.couldNotUpdate") : t("feed.createPost.couldNotPost"),
+        err,
+      );
     });
   };
 
@@ -411,7 +541,11 @@ export default function CreatePost() {
       <SafeAreaView style={styles.screen} edges={["left", "right"]}>
         <ScreenHeader
           layout="inline"
-          title={isEditing ? t("feed.createPost.editTitle") : t("feed.createPost.title")}
+          title={
+            isEditing
+              ? (editingPoll ? t("feed.createPost.editPollTitle") : t("feed.createPost.editTitle"))
+              : t("feed.createPost.title")
+          }
           iconOnly
           showBackLabel={false}
           style={styles.header}
@@ -456,7 +590,7 @@ export default function CreatePost() {
                       ? t("feed.createPost.saving")
                       : t("feed.createPost.posting")
                     : isEditing
-                      ? t("feed.createPost.saveChanges")
+                      ? (isPoll ? t("feed.createPost.savePollChanges") : t("feed.createPost.saveChanges"))
                       : isPoll
                       ? t("feed.createPost.publishPoll")
                       : t("feed.createPost.sharePost")}
@@ -464,6 +598,13 @@ export default function CreatePost() {
             </TouchableOpacity>
           }
         >
+          {isEditing && loadingPost ? (
+            <View style={styles.editLoadingCard}>
+              <ActivityIndicator size="large" color={Colors.brandPrimary} />
+              <Text style={styles.editLoadingText}>{t("feed.createPost.loading")}</Text>
+            </View>
+          ) : (
+          <>
           <View style={styles.card}>
             <View style={styles.authorRow}>
               <UserAvatar source={user?.avatar_url} name={displayName} size={sw(44)} />
@@ -490,7 +631,7 @@ export default function CreatePost() {
                   }}
                   onBlur={() => touch("body")}
                   style={[styles.postInput, showError("body", liveErrors) && styles.inputError]}
-                  maxLength={LIMITS.feedPost}
+                  maxLength={bodyCharLimit}
                 />
 
                 {attachedImage?.uri ? (
@@ -556,7 +697,7 @@ export default function CreatePost() {
                     )}
                     {postText.length > 0 ? (
                       <Text style={styles.counter}>
-                        {postText.length}/{LIMITS.feedPost}
+                        {postText.length}/{bodyCharLimit}
                       </Text>
                     ) : null}
                   </View>
@@ -565,6 +706,7 @@ export default function CreatePost() {
             ) : null}
           </View>
 
+          {!isEditing ? (
           <View style={styles.card}>
             <Text style={styles.sectionLabel}>{t("feed.createPost.postType")}</Text>
             <View style={styles.typeChips}>
@@ -601,10 +743,16 @@ export default function CreatePost() {
               })}
             </View>
           </View>
+          ) : null}
 
           {isPoll ? (
             <View style={styles.card}>
-              <Text style={styles.sectionLabel}>{t("feed.createPost.createPoll")}</Text>
+              <Text style={styles.sectionLabel}>
+                {isEditing ? t("feed.createPost.editPollTitle") : t("feed.createPost.createPoll")}
+              </Text>
+              {pollFieldsLocked ? (
+                <Text style={styles.pollHelperText}>{t("feed.createPost.pollEditLockedHint")}</Text>
+              ) : null}
 
               <Text style={styles.pollFieldLabel}>
                 {t("feed.createPost.pollQuestion")}
@@ -620,12 +768,13 @@ export default function CreatePost() {
                   placeholder={t("feed.createPost.pollQuestionPlaceholder")}
                   placeholderTextColor={Colors.textMuted}
                   value={pollQuestion}
+                  editable={!pollFieldsLocked}
                   onChangeText={(text) => {
                     setPollQuestion(text);
                     clearError("body");
                   }}
                   onBlur={() => touch("body")}
-                  style={POLL_INPUT_TEXT}
+                  style={[POLL_INPUT_TEXT, pollFieldsLocked && styles.pollInputDisabled]}
                   maxLength={200}
                   underlineColorAndroid="transparent"
                   textAlignVertical="center"
@@ -694,6 +843,7 @@ export default function CreatePost() {
                       placeholder={t("feed.createPost.pollOptionPlaceholder", { number: index + 1 })}
                       placeholderTextColor={Colors.textMuted}
                       value={option}
+                      editable={!pollFieldsLocked}
                       onChangeText={(text) => {
                         setPollOptions((current) =>
                           current.map((item, itemIndex) => (itemIndex === index ? text : item)),
@@ -701,14 +851,14 @@ export default function CreatePost() {
                         clearError("options");
                       }}
                       onBlur={() => touch("options")}
-                      style={POLL_INPUT_TEXT}
+                      style={[POLL_INPUT_TEXT, pollFieldsLocked && styles.pollInputDisabled]}
                       maxLength={80}
                       underlineColorAndroid="transparent"
                       textAlignVertical="center"
                       allowFontScaling={false}
                     />
                   </View>
-                  {index >= MIN_POLL_OPTIONS ? (
+                  {index >= MIN_POLL_OPTIONS && !pollFieldsLocked ? (
                     <TouchableOpacity
                       style={styles.pollRemoveBtn}
                       onPress={() =>
@@ -730,7 +880,7 @@ export default function CreatePost() {
               {optionsError ? <Text style={styles.errorText}>{optionsError}</Text> : (
                 <Text style={styles.pollHelperText}>{t("feed.createPost.pollOptionsHint")}</Text>
               )}
-              {pollOptions.length < MAX_POLL_OPTIONS ? (
+              {!pollFieldsLocked && pollOptions.length < MAX_POLL_OPTIONS ? (
                 <TouchableOpacity
                   style={styles.pollAddOptionBtn}
                   onPress={() => setPollOptions((current) => [...current, ""])}
@@ -752,8 +902,8 @@ export default function CreatePost() {
               <PollVotingMethodPicker
                 value={pollVotingMethod}
                 onChange={setPollVotingMethod}
-                disabled={submitting}
-                required
+                disabled={submitting || pollFieldsLocked}
+                required={!pollFieldsLocked}
               />
 
               <View style={{ marginTop: sw(4) }}>
@@ -800,6 +950,8 @@ export default function CreatePost() {
               </View>
             </View>
           ) : null}
+          </>
+          )}
         </KeyboardSafeScreen>
         )}
       </SafeAreaView>
@@ -1030,7 +1182,7 @@ const styles = StyleSheet.create({
   },
   pollOptionRow: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "stretch",
     gap: sw(8),
     marginBottom: sw(10),
   },
@@ -1055,6 +1207,21 @@ const styles = StyleSheet.create({
     textAlignVertical: "top",
     includeFontPadding: false,
   },
+  pollInputDisabled: {
+    opacity: 0.55,
+  },
+  editLoadingCard: {
+    marginTop: sw(24),
+    paddingVertical: sw(48),
+    alignItems: "center",
+    justifyContent: "center",
+    gap: sw(12),
+  },
+  editLoadingText: {
+    fontFamily: Fonts.medium,
+    fontSize: sf(14),
+    color: Colors.textMuted,
+  },
   pollHelperText: {
     marginTop: sw(6),
     marginBottom: sw(10),
@@ -1064,18 +1231,20 @@ const styles = StyleSheet.create({
     color: Colors.textMuted,
   },
   pollRemoveBtn: {
-    width: sw(32),
-    height: sw(32),
-    borderRadius: sw(10),
+    width: sw(48),
+    minHeight: sw(48),
+    borderRadius: sw(12),
     borderWidth: 1,
     borderColor: "#FECACA",
     alignItems: "center",
     justifyContent: "center",
     backgroundColor: "#FEF2F2",
+    flexShrink: 0,
   },
   pollRemoveSpacer: {
-    width: sw(32),
-    height: sw(32),
+    width: sw(48),
+    minHeight: sw(48),
+    flexShrink: 0,
   },
   pollAddOptionBtn: {
     flexDirection: "row",

@@ -51,6 +51,10 @@ api.interceptors.request.use((config) => {
   if (needsNgrokBrowserBypass(config.baseURL)) {
     config.headers["ngrok-skip-browser-warning"] = "true";
   }
+  const url = String(config.url ?? "");
+  if (url.includes("/auth/otp/") || url.includes("/auth/login")) {
+    config.timeout = Math.max(config.timeout ?? 0, 30_000);
+  }
   // Let the browser set multipart boundary. A bare "multipart/form-data"
   // header makes Laravel drop the file and profile save fails.
   if (typeof FormData !== "undefined" && config.data instanceof FormData) {

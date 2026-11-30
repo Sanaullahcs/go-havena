@@ -27,6 +27,52 @@ const OPTION_ICON_TONES = [
   { bg: "#E8F0F7", color: "#1B4F8A", icon: "monitor" },
 ];
 
+/** Plain objects — StyleSheet text styles get extra lineHeight from text-metrics and sit high vs icons. */
+const OPTION_LABEL_TEXT = {
+  flex: 1,
+  minWidth: 0,
+  fontFamily: Fonts.semiBold,
+  fontWeight: "600",
+  fontSize: sf(14),
+  lineHeight: sf(16),
+  color: T.navy,
+  includeFontPadding: false,
+};
+
+const POLL_VOTE_COUNT_TEXT = {
+  fontFamily: Fonts.regular,
+  fontSize: sf(11),
+  lineHeight: sf(13),
+  color: T.gray,
+  includeFontPadding: false,
+};
+
+const POLL_PERCENT_TEXT = {
+  fontFamily: Fonts.semiBold,
+  fontWeight: "600",
+  fontSize: sf(13),
+  lineHeight: sf(16),
+  color: T.navy,
+  includeFontPadding: false,
+};
+
+function PollOptionIcon({ tone, selected, selectedFill = "#DBEAFE" }) {
+  return (
+    <View
+      style={[
+        styles.optionIcon,
+        { backgroundColor: selected ? selectedFill : tone.bg },
+      ]}
+    >
+      <Feather
+        name={tone.icon}
+        size={sf(14)}
+        color={selected ? SELECTED_BLUE : tone.color}
+      />
+    </View>
+  );
+}
+
 function votePercents(counts) {
   const total = counts.reduce((sum, count) => sum + count, 0);
   if (counts.length === 0 || total <= 0) return counts.map(() => 0);
@@ -109,8 +155,10 @@ function shiftVote(poll, nextOptionId) {
 
 function PollOptionMark({ selected }) {
   return (
-    <View style={[styles.optionMark, selected && styles.optionMarkSelected]}>
-      {selected ? <Feather name="check" size={sf(12)} color="#FFFFFF" /> : null}
+    <View style={styles.optionMarkSlot}>
+      <View style={[styles.optionMark, selected && styles.optionMarkSelected]}>
+        {selected ? <Feather name="check" size={sf(12)} color="#FFFFFF" /> : null}
+      </View>
     </View>
   );
 }
@@ -250,55 +298,57 @@ export default function FeedPollCard({ post, now, onVoted, detailMode = false })
 
             if (resultsVisible) {
               const highlighted = option.is_winner || option.is_leading;
-              const voteCount = option.votes != null ? Number(option.votes) : null;
-              const row = (
-                <>
-                  <PollOptionMark selected={selected} />
-                  <View style={[styles.resultCard, selected && styles.resultCardVoted, highlighted && styles.resultCardLeader]}>
-                    <View style={styles.resultTop}>
-                      <View style={[styles.optionIcon, { backgroundColor: selected ? "#DBEAFE" : tone.bg }]}>
-                        <Feather
-                          name={tone.icon}
-                          size={sf(14)}
-                          color={selected ? SELECTED_BLUE : tone.color}
-                        />
-                      </View>
-                      <View style={styles.optionTextCol}>
-                        <Text style={styles.optionLabel} numberOfLines={2}>
+              const optionVoteCount = option.votes != null ? Number(option.votes) : null;
+              const card = (
+                <View
+                  style={[
+                    styles.resultCard,
+                    selected && styles.resultCardVoted,
+                    highlighted && styles.resultCardLeader,
+                  ]}
+                >
+                  <View style={styles.resultTop}>
+                    <PollOptionMark selected={selected} />
+                    <View style={styles.optionBodyCol}>
+                      <View style={styles.optionIconLabelRow}>
+                        <PollOptionIcon tone={tone} selected={selected} />
+                        <Text style={OPTION_LABEL_TEXT} numberOfLines={2}>
                           {option.label}
                         </Text>
-                        {detailMode && option.is_winner ? (
-                          <Text style={styles.leaderBadge}>{t("feed.poll.winner")}</Text>
-                        ) : detailMode && option.is_leading && !closed ? (
-                          <Text style={styles.leadingBadge}>{t("feed.poll.leading")}</Text>
-                        ) : null}
                       </View>
-                      <View style={styles.resultStats}>
-                        {detailMode && voteCount != null ? (
-                          <Text style={styles.voteCount}>{t("feed.poll.votes", { count: voteCount })}</Text>
-                        ) : null}
-                        <Text style={styles.percent}>{percent}%</Text>
-                      </View>
+                      {detailMode && option.is_winner ? (
+                        <Text style={styles.leaderBadge}>{t("feed.poll.winner")}</Text>
+                      ) : detailMode && option.is_leading && !closed ? (
+                        <Text style={styles.leadingBadge}>{t("feed.poll.leading")}</Text>
+                      ) : null}
                     </View>
-                    <View style={styles.track}>
-                      <View
-                        style={[
-                          styles.fill,
-                          {
-                            width: `${Math.max(percent, 0)}%`,
-                            backgroundColor: selected ? RESULT_BAR_SELECTED : RESULT_BAR,
-                          },
-                        ]}
-                      />
+                    <View style={styles.resultStats}>
+                      {detailMode && optionVoteCount != null ? (
+                        <Text style={POLL_VOTE_COUNT_TEXT}>
+                          {t("feed.poll.votes", { count: optionVoteCount })}
+                        </Text>
+                      ) : null}
+                      <Text style={POLL_PERCENT_TEXT}>{percent}%</Text>
                     </View>
                   </View>
-                </>
+                  <View style={styles.track}>
+                    <View
+                      style={[
+                        styles.fill,
+                        {
+                          width: `${Math.max(percent, 0)}%`,
+                          backgroundColor: selected ? RESULT_BAR_SELECTED : RESULT_BAR,
+                        },
+                      ]}
+                    />
+                  </View>
+                </View>
               );
 
               if (closed) {
                 return (
                   <View key={option.id} style={styles.resultOuter}>
-                    {row}
+                    {card}
                   </View>
                 );
               }
@@ -313,7 +363,7 @@ export default function FeedPollCard({ post, now, onVoted, detailMode = false })
                     void submit(option.id);
                   }}
                 >
-                  {row}
+                  {card}
                 </Pressable>
               );
             }
@@ -329,12 +379,12 @@ export default function FeedPollCard({ post, now, onVoted, detailMode = false })
                 style={[styles.option, selected && styles.optionSelected]}
               >
                 <PollOptionMark selected={selected} />
-                <View style={[styles.optionIcon, { backgroundColor: tone.bg }]}>
-                  <Feather name={tone.icon} size={sf(14)} color={tone.color} />
+                <View style={styles.optionIconLabelRowFlex}>
+                  <PollOptionIcon tone={tone} selected={false} />
+                  <Text style={OPTION_LABEL_TEXT} numberOfLines={2}>
+                    {option.label}
+                  </Text>
                 </View>
-                <Text style={styles.optionLabel} numberOfLines={2}>
-                  {option.label}
-                </Text>
               </Pressable>
             );
           })}
@@ -441,6 +491,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: sw(12),
     paddingVertical: sw(10),
   },
+  optionMarkSlot: {
+    width: sw(32),
+    height: sw(32),
+    flexShrink: 0,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   optionSelected: {
     borderColor: POLL_BORDER,
     backgroundColor: POLL_SOFT,
@@ -451,13 +508,27 @@ const styles = StyleSheet.create({
     borderRadius: sw(8),
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
-  optionLabel: {
+  optionIconLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: sw(8),
+    minHeight: sw(32),
+  },
+  optionIconLabelRowFlex: {
     flex: 1,
-    fontFamily: Fonts.semiBold,
-    fontWeight: "600",
-    fontSize: sf(14),
-    color: T.navy,
+    minWidth: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: sw(10),
+    minHeight: sw(32),
+  },
+  optionBodyCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: sw(4),
+    justifyContent: "center",
   },
   optionMark: {
     width: sw(22),
@@ -471,9 +542,7 @@ const styles = StyleSheet.create({
     backgroundColor: SELECTED_BLUE,
   },
   resultOuter: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: sw(8),
+    width: "100%",
   },
   resultCard: {
     flex: 1,
@@ -493,10 +562,6 @@ const styles = StyleSheet.create({
     borderColor: "#1B4F8A",
     backgroundColor: "#E8F0F7",
   },
-  optionTextCol: {
-    flex: 1,
-    gap: sw(2),
-  },
   pausedBanner: {
     marginTop: sw(8),
     marginBottom: sw(4),
@@ -512,36 +577,36 @@ const styles = StyleSheet.create({
     color: "#92400E",
   },
   leaderBadge: {
+    marginStart: sw(40),
     fontFamily: Fonts.semiBold,
     fontSize: sf(11),
+    lineHeight: sf(13),
     color: "#1B4F8A",
     fontWeight: "600",
+    includeFontPadding: false,
   },
   leadingBadge: {
+    marginStart: sw(40),
     fontFamily: Fonts.semiBold,
     fontSize: sf(11),
+    lineHeight: sf(13),
     color: "#047857",
     fontWeight: "600",
+    includeFontPadding: false,
   },
   resultStats: {
     alignItems: "flex-end",
+    justifyContent: "center",
+    alignSelf: "center",
     gap: sw(2),
-  },
-  voteCount: {
-    fontFamily: Fonts.regular,
-    fontSize: sf(11),
-    color: T.gray,
+    flexShrink: 0,
+    minHeight: sw(32),
   },
   resultTop: {
     flexDirection: "row",
     alignItems: "center",
-    gap: sw(10),
-  },
-  percent: {
-    fontFamily: Fonts.semiBold,
-    fontSize: sf(13),
-    color: T.navy,
-    fontWeight: "600",
+    gap: sw(8),
+    minHeight: sw(32),
   },
   track: {
     height: sw(8),

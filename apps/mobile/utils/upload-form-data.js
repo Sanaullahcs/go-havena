@@ -1,6 +1,7 @@
 import { File, Paths, UploadType } from "expo-file-system";
 import * as LegacyFileSystem from "expo-file-system/legacy";
 import * as ImageManipulator from "expo-image-manipulator";
+import i18n from "../i18n";
 
 const MIME_TO_EXTENSION = {
   "image/jpeg": "jpg",
@@ -303,12 +304,52 @@ export async function persistUploadAsset(asset, defaultBaseName = "upload") {
   };
 }
 
-function parseUploadErrorBody(body, fieldName, status) {
+function isPostImageSizeUploadFailure(message, status) {
+  if (status === 413) return true;
+  const text = String(message ?? "").toLowerCase();
   return (
+    /max:\s*5120/.test(text) ||
+    /greater than 5120/.test(text) ||
+    /may not be greater than/.test(text) ||
+    /exceeds.*maximum/.test(text) ||
+    /too large/.test(text) ||
+    /failed to upload/i.test(text)
+  );
+}
+
+export async function getLocalAssetByteSize(asset = {}) {
+  const fromPicker = Number(asset.fileSize ?? asset.size ?? 0);
+  if (fromPicker > 0) return fromPicker;
+
+  const uri = String(asset.uri ?? "");
+  if (!uri || /^https?:\/\//i.test(uri)) return 0;
+
+  try {
+    const info = await LegacyFileSystem.getInfoAsync(uri);
+    if (info.exists) return Number(info.size ?? 0);
+  } catch {
+    // fall through
+  }
+
+  try {
+    const file = new File(uri);
+    if (file.exists) return Number(file.size ?? 0);
+  } catch {
+    // ignore
+  }
+
+  return 0;
+}
+
+function parseUploadErrorBody(body, fieldName, status) {
+  const raw =
     body?.message ||
     body?.errors?.[fieldName]?.[0] ||
-    `Upload failed (${status})`
-  );
+    `Upload failed (${status})`;
+  if (isPostImageSizeUploadFailure(raw, status)) {
+    return i18n.t("feed.createPost.imageTooLarge");
+  }
+  return raw;
 }
 
 function parseUploadResult(result, fieldName) {

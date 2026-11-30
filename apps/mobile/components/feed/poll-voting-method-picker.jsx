@@ -14,10 +14,14 @@ export default function PollVotingMethodPicker({ value = "single", onChange, dis
   const { t } = useTranslation();
 
   return (
-    <View style={styles.wrap}>
-      <Text style={styles.title}>
+    <View
+      style={[styles.wrap, disabled && styles.wrapDisabled]}
+      pointerEvents={disabled ? "none" : "auto"}
+      accessibilityState={{ disabled }}
+    >
+      <Text style={[styles.title, disabled && styles.titleDisabled]}>
         {t("feed.createPost.votingMethod")}
-        {required ? <Text style={styles.requiredMark}> *</Text> : null}
+        {required && !disabled ? <Text style={styles.requiredMark}> *</Text> : null}
       </Text>
       <View style={styles.list} accessibilityRole="radiogroup">
         {METHODS.map((method) => {
@@ -29,12 +33,23 @@ export default function PollVotingMethodPicker({ value = "single", onChange, dis
               accessibilityState={{ selected, disabled }}
               disabled={disabled}
               onPress={() => onChange?.(method.value)}
-              style={[styles.row, selected && styles.rowSelected]}
+              style={[
+                styles.row,
+                selected && (disabled ? styles.rowSelectedDisabled : styles.rowSelected),
+                disabled && styles.rowDisabled,
+              ]}
             >
-              <View style={[styles.radio, selected && styles.radioSelected]}>
-                {selected ? <View style={styles.radioDot} /> : null}
+              <View
+                style={[
+                  styles.radio,
+                  selected && (disabled ? styles.radioSelectedDisabled : styles.radioSelected),
+                ]}
+              >
+                {selected ? (
+                  <View style={[styles.radioDot, disabled && styles.radioDotDisabled]} />
+                ) : null}
               </View>
-              <Text style={styles.copy}>
+              <Text style={[styles.copy, disabled && styles.copyDisabled]}>
                 <Text style={styles.copyTitle}>{t(method.titleKey)}</Text>
                 <Text style={styles.copyHint}> {t(method.hintKey)}</Text>
               </Text>
@@ -48,11 +63,17 @@ export default function PollVotingMethodPicker({ value = "single", onChange, dis
 
 const styles = StyleSheet.create({
   wrap: { marginTop: sw(14) },
+  wrapDisabled: {
+    opacity: 0.55,
+  },
   title: {
     fontFamily: Fonts.semiBold,
     fontSize: sf(14),
     color: T.navy,
     marginBottom: sw(10),
+  },
+  titleDisabled: {
+    color: T.gray,
   },
   requiredMark: {
     color: "#DC2626",
@@ -61,7 +82,7 @@ const styles = StyleSheet.create({
   list: { gap: sw(10) },
   row: {
     flexDirection: "row",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: sw(12),
     borderWidth: 1,
     borderColor: "#D7E3EC",
@@ -74,6 +95,14 @@ const styles = StyleSheet.create({
     borderColor: T.teal,
     backgroundColor: "#F8FBFD",
   },
+  rowDisabled: {
+    backgroundColor: "#F9FAFB",
+    borderColor: "#E5E7EB",
+  },
+  rowSelectedDisabled: {
+    borderColor: "#CBD5E1",
+    backgroundColor: "#F3F4F6",
+  },
   radio: {
     width: sw(20),
     height: sw(20),
@@ -82,15 +111,23 @@ const styles = StyleSheet.create({
     borderColor: "#CBD5E1",
     alignItems: "center",
     justifyContent: "center",
+    marginTop: sw(1),
+    flexShrink: 0,
   },
   radioSelected: {
     borderColor: T.teal,
+  },
+  radioSelectedDisabled: {
+    borderColor: "#9CA3AF",
   },
   radioDot: {
     width: sw(10),
     height: sw(10),
     borderRadius: sw(5),
     backgroundColor: T.teal,
+  },
+  radioDotDisabled: {
+    backgroundColor: "#9CA3AF",
   },
   copy: {
     flex: 1,
@@ -106,5 +143,8 @@ const styles = StyleSheet.create({
   copyHint: {
     fontFamily: Fonts.regular,
     color: T.gray,
+  },
+  copyDisabled: {
+    opacity: 1,
   },
 });

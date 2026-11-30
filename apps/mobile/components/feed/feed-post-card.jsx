@@ -94,6 +94,7 @@ export default function FeedPostCard({
               </Text>
               <Text style={[styles.userMeta, arabic && styles.userMetaAr]} numberOfLines={1}>
                 {relativeTime}
+                {post.is_edited ? ` · ${t("feed.edited")}` : ""}
                 {post.author_unit ? ` · ${t("nav.unit", { number: post.author_unit })}` : ""}
               </Text>
             </View>

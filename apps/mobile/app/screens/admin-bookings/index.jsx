@@ -32,9 +32,10 @@ import { useApiAction } from "../../../hooks/use-api-action";
 import { localizedField } from "../../../i18n";
 
 const TABS = [
+  { id: "all", labelKey: "admin.all" },
   { id: "pending", labelKey: "admin.pending" },
   { id: "confirmed", labelKey: "admin.approved" },
-  { id: "all", labelKey: "admin.all" },
+  { id: "rejected", labelKey: "admin.rejected" },
 ];
 
 const STATUS_META = {
@@ -161,7 +162,7 @@ function BookingInfoSheet({ booking, onClose, t }) {
 export default function AdminBookings() {
   useSafeModeBack();
   const { t } = useTranslation();
-  const [selectedTab, setSelectedTab] = useState("pending");
+  const [selectedTab, setSelectedTab] = useState("all");
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -202,6 +203,9 @@ export default function AdminBookings() {
 
   const filtered = useMemo(() => {
     if (selectedTab === "all") return bookings;
+    if (selectedTab === "confirmed") {
+      return bookings.filter((b) => b.status === "confirmed" || b.status === "awaiting_payment");
+    }
     return bookings.filter((b) => b.status === selectedTab);
   }, [bookings, selectedTab]);
 

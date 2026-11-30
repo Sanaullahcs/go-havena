@@ -46,14 +46,28 @@ export default function PollDurationPicker({ value, onChange, disabled = false, 
 
   const isCustom = value?.kind === "custom" && value.unit === unit;
 
+  const cellActiveStyle = (active) => {
+    if (!active) return null;
+    return disabled ? styles.cellActiveDisabled : styles.cellActive;
+  };
+
+  const cellTextActiveStyle = (active) => {
+    if (!active) return null;
+    return disabled ? styles.cellTextActiveDisabled : styles.cellTextActive;
+  };
+
   return (
-    <View style={styles.wrap}>
+    <View
+      style={[styles.wrap, disabled && styles.wrapDisabled]}
+      pointerEvents={disabled ? "none" : "auto"}
+      accessibilityState={{ disabled }}
+    >
       <View style={styles.titleRow}>
-        <Feather name="clock" size={sf(16)} color={T.gray} />
+        <Feather name="clock" size={sf(16)} color={disabled ? "#9CA3AF" : T.gray} />
         <View style={styles.titleTextWrap}>
-          <Text style={styles.title}>
+          <Text style={[styles.title, disabled && styles.titleDisabled]}>
             {t("feed.createPost.pollDuration")}
-            {required ? <Text style={styles.requiredMark}> *</Text> : null}
+            {required && !disabled ? <Text style={styles.requiredMark}> *</Text> : null}
           </Text>
           <Text style={styles.subtitle}>{t("feed.createPost.pollDurationHint")}</Text>
         </View>
@@ -66,12 +80,21 @@ export default function PollDurationPicker({ value, onChange, disabled = false, 
             <Pressable
               key={tab}
               accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
+              accessibilityState={{ selected: active, disabled }}
               disabled={disabled}
               onPress={() => setUnit(tab)}
-              style={[styles.tab, active && styles.tabActive]}
+              style={[
+                styles.tab,
+                active && (disabled ? styles.tabActiveDisabled : styles.tabActive),
+                disabled && styles.tabDisabled,
+              ]}
             >
-              <Text style={[styles.tabText, active && styles.tabTextActive]}>
+              <Text
+                style={[
+                  styles.tabText,
+                  active && (disabled ? styles.tabTextActiveDisabled : styles.tabTextActive),
+                ]}
+              >
                 {tab === "hours" ? t("feed.createPost.pollDurationTabHours") : t("feed.createPost.pollDurationTabDays")}
               </Text>
             </Pressable>
@@ -90,12 +113,14 @@ export default function PollDurationPicker({ value, onChange, disabled = false, 
                 onChange({ unit, kind: "preset", value: preset });
                 setCustomDraft("");
               }}
-              style={[styles.cell, active && styles.cellActive]}
+              style={[styles.cell, disabled && styles.cellDisabled, cellActiveStyle(active)]}
             >
-              <Text style={[styles.cellText, active && styles.cellTextActive]}>
+              <Text style={[styles.cellText, cellTextActiveStyle(active)]}>
                 {durationPresetLabel(t, unit, preset)}
               </Text>
-              {active ? <Feather name="check" size={sf(14)} color={T.teal} /> : null}
+              {active ? (
+                <Feather name="check" size={sf(14)} color={disabled ? "#9CA3AF" : T.teal} />
+              ) : null}
             </Pressable>
           );
         })}
@@ -107,17 +132,19 @@ export default function PollDurationPicker({ value, onChange, disabled = false, 
             onChange({ unit, kind: "custom", value: nextValue });
             setCustomDraft(String(nextValue));
           }}
-          style={[styles.cell, isCustom && styles.cellActive]}
+          style={[styles.cell, disabled && styles.cellDisabled, cellActiveStyle(isCustom)]}
         >
-          <Text style={[styles.cellText, isCustom && styles.cellTextActive]}>
+          <Text style={[styles.cellText, cellTextActiveStyle(isCustom)]}>
             {t("feed.createPost.pollDurationCustom")}
           </Text>
-          {isCustom ? <Feather name="check" size={sf(14)} color={T.teal} /> : null}
+          {isCustom ? (
+            <Feather name="check" size={sf(14)} color={disabled ? "#9CA3AF" : T.teal} />
+          ) : null}
         </Pressable>
       </View>
 
       {isCustom ? (
-        <View style={styles.customBlock}>
+        <View style={[styles.customBlock, disabled && styles.customBlockDisabled]}>
           <Text style={styles.customLabel}>
             {unit === "hours"
               ? t("feed.createPost.pollDurationCustomHours")
@@ -138,7 +165,7 @@ export default function PollDurationPicker({ value, onChange, disabled = false, 
             }}
             keyboardType="number-pad"
             editable={!disabled}
-            style={styles.customInput}
+            style={[styles.customInput, disabled && styles.customInputDisabled]}
             placeholder={unit === "hours" ? "24" : "7"}
             placeholderTextColor={T.gray}
           />
@@ -157,12 +184,18 @@ export { DEFAULT_POLL_DURATION };
 
 const styles = StyleSheet.create({
   wrap: { gap: sw(10) },
+  wrapDisabled: {
+    opacity: 0.55,
+  },
   titleRow: { flexDirection: "row", alignItems: "flex-start", gap: sw(8) },
   titleTextWrap: { flex: 1 },
   title: {
     fontFamily: Fonts.semiBold,
     fontSize: sf(14),
     color: T.navy,
+  },
+  titleDisabled: {
+    color: T.gray,
   },
   requiredMark: {
     color: "#DC2626",
@@ -193,6 +226,12 @@ const styles = StyleSheet.create({
   tabActive: {
     backgroundColor: "#FFFFFF",
   },
+  tabDisabled: {
+    opacity: 1,
+  },
+  tabActiveDisabled: {
+    backgroundColor: "#F3F4F6",
+  },
   tabText: {
     fontFamily: Fonts.semiBold,
     fontSize: sf(13),
@@ -200,6 +239,9 @@ const styles = StyleSheet.create({
   },
   tabTextActive: {
     color: T.navy,
+  },
+  tabTextActiveDisabled: {
+    color: "#6B7280",
   },
   grid: {
     flexDirection: "row",
@@ -223,6 +265,14 @@ const styles = StyleSheet.create({
     borderColor: T.teal,
     backgroundColor: T.mint,
   },
+  cellDisabled: {
+    backgroundColor: "#F9FAFB",
+    borderColor: "#E5E7EB",
+  },
+  cellActiveDisabled: {
+    borderColor: "#CBD5E1",
+    backgroundColor: "#F3F4F6",
+  },
   cellText: {
     fontFamily: Fonts.semiBold,
     fontSize: sf(11.5),
@@ -232,7 +282,13 @@ const styles = StyleSheet.create({
   cellTextActive: {
     color: T.teal,
   },
+  cellTextActiveDisabled: {
+    color: "#6B7280",
+  },
   customBlock: { marginTop: sw(2) },
+  customBlockDisabled: {
+    opacity: 1,
+  },
   customLabel: {
     fontFamily: Fonts.medium,
     fontSize: sf(12),
@@ -249,6 +305,10 @@ const styles = StyleSheet.create({
     fontSize: sf(14),
     color: T.navy,
     backgroundColor: "#F8FBFD",
+  },
+  customInputDisabled: {
+    backgroundColor: "#F3F4F6",
+    color: "#6B7280",
   },
   customHint: {
     marginTop: sw(4),

@@ -56,6 +56,8 @@ export const LIMITS = {
   documentTitle: 200,
   documentCategory: 100,
   utilityBillMaxBytes: 10 * 1024 * 1024,
+  /** Feed post image uploads — matches Laravel `image|max:5120` (KB). */
+  postImageMaxBytes: 5 * 1024 * 1024,
 };
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -528,15 +530,17 @@ export function validateCompleteProfileForm({
   return errors;
 }
 
-export function validateFeedPostForm({ body, hasImage }) {
+export function validateFeedPostForm({ body, hasImage, metadataOverhead = 0 }) {
   const errors = {};
   const text = String(body ?? "").trim();
+  const overhead = Math.max(0, Number(metadataOverhead) || 0);
+  const maxBody = Math.max(0, LIMITS.feedPost - overhead);
 
   if (!text && !hasImage) {
     errors.body = i18n.t("validation.postEmpty");
   }
-  if (text.length > LIMITS.feedPost) {
-    errors.body = i18n.t("validation.maxChars", { field: i18n.t("validation.fields.post"), max: LIMITS.feedPost });
+  if (text.length > maxBody) {
+    errors.body = i18n.t("validation.maxChars", { field: i18n.t("validation.fields.post"), max: maxBody });
   }
   return errors;
 }

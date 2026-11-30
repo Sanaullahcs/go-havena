@@ -1,6 +1,6 @@
 import { View, Text, StyleSheet, Pressable, ScrollView, ActivityIndicator, RefreshControl, Platform } from "react-native";
 import { PropertyType } from "../../../../constants/property-management-type";
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "expo-router";
 import { Fonts } from "../../../../constants/font";
 import { Feather } from "@expo/vector-icons";
@@ -33,6 +33,15 @@ function canPayBooking(reservation) {
   return reservation?.status === "awaiting_payment" && reservation?.booking_bill?.can_submit_proof === true;
 }
 
+const BOOKING_TAB_MATCHERS = {
+  all: () => true,
+  upcoming: (row) => row.timeframe === "upcoming",
+  past: (row) => row.timeframe === "past",
+  approved: (row) => row.status === "confirmed" || row.status === "awaiting_payment",
+  rejected: (row) => row.status === "rejected",
+  cancelled: (row) => row.status === "cancelled",
+};
+
 function formatDateTime(dateStr, timeStr) {
   if (!dateStr) return "";
   try {
@@ -48,11 +57,13 @@ function formatDateTime(dateStr, timeStr) {
 export default function MyBooking() {
   const { t } = useTranslation();
   const router = useRouter();
-  const [selectedTab, setSelectedTab] = useState("upcoming");
+  const [selectedTab, setSelectedTab] = useState("all");
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [proofFor, setProofFor] = useState(null);
+  const [cancellingId, setCancellingId] = useState(null);
+  const cancelInFlightRef = useRef(new Set());
   const { runAction, showFailure } = useApiAction();
   const { showConfirm } = useAppDialog();
 
@@ -74,27 +85,54 @@ export default function MyBooking() {
 
   const onRefresh = useCallback(() => { setRefreshing(true); load(true); }, [load]);
 
-  const handleCancel = async (reservation) => {
-    const isPending = reservation?.status === "pending";
-    const confirmed = await showConfirm(
-      isPending ? t("propertyMgmt.cancelRequest") : t("propertyMgmt.cancelReservation"),
-      isPending
-        ? t("propertyMgmt.withdrawMsg")
-        : t("propertyMgmt.cancelBookingMsg"),
-      { confirmLabel: isPending ? t("propertyMgmt.withdrawBtn") : t("propertyMgmt.cancelBookingBtn"), cancelLabel: t("propertyMgmt.keepIt"), destructive: true },
-    );
-    if (confirmed !== "confirm") return;
+  const handleCancel = useCallback(async (reservation) => {
+    const bookingId = reservation?.id;
+    if (bookingId == null) return;
+    if (cancelInFlightRef.current.has(bookingId) || cancellingId === bookingId) return;
 
-    await runAction({
-      action: () => cancelBooking(reservation.id),
-      successTitle: isPending ? t("propertyMgmt.requestWithdrawn") : t("propertyMgmt.reservationCancelled"),
-      successMessage: isPending
-        ? t("propertyMgmt.withdrawnMsg")
-        : t("propertyMgmt.cancelledMsg"),
-      errorTitle: t("propertyMgmt.couldNotCancelBooking"),
-      onSuccess: () => load(true),
-    });
-  };
+    setCancellingId(bookingId);
+    const isPending = reservation?.status === "pending";
+    let confirmed;
+    try {
+      confirmed = await showConfirm(
+        isPending ? t("propertyMgmt.cancelRequest") : t("propertyMgmt.cancelReservation"),
+        isPending
+          ? t("propertyMgmt.withdrawMsg")
+          : t("propertyMgmt.cancelBookingMsg"),
+        {
+          confirmLabel: isPending ? t("propertyMgmt.withdrawBtn") : t("propertyMgmt.cancelBookingBtn"),
+          cancelLabel: t("propertyMgmt.keepIt"),
+          destructive: true,
+        },
+      );
+    } catch {
+      setCancellingId(null);
+      return;
+    }
+
+    if (confirmed !== "confirm") {
+      setCancellingId(null);
+      return;
+    }
+
+    if (cancelInFlightRef.current.has(bookingId)) return;
+    cancelInFlightRef.current.add(bookingId);
+
+    try {
+      await runAction({
+        action: () => cancelBooking(bookingId),
+        successTitle: isPending ? t("propertyMgmt.requestWithdrawn") : t("propertyMgmt.reservationCancelled"),
+        successMessage: isPending ? t("propertyMgmt.withdrawnMsg") : t("propertyMgmt.cancelledMsg"),
+        successActions: isPending ? [{ label: t("common.done"), variant: "primary" }] : undefined,
+        errorTitle: t("propertyMgmt.couldNotCancelBooking"),
+        onSuccessBeforeDialog: true,
+        onSuccess: () => load(true),
+      });
+    } finally {
+      cancelInFlightRef.current.delete(bookingId);
+      setCancellingId(null);
+    }
+  }, [load, runAction, showConfirm, t]);
 
   // Compare as YYYY-MM-DD strings to stay timezone-safe (avoids UTC parsing
   // pushing today's/tomorrow's bookings into the past).
@@ -110,12 +148,31 @@ export default function MyBooking() {
 
   const upcomingCount = categorized.filter((b) => b.timeframe === "upcoming").length;
   const tabs = [
-    { id: "upcoming", title: t("propertyMgmt.upcomingTab", { count: upcomingCount }) },
-    { id: "past", title: t("propertyMgmt.pastTab") },
     { id: "all", title: t("propertyMgmt.allTab") },
+    { id: "upcoming", title: t("propertyMgmt.upcomingTab") },
+    { id: "past", title: t("propertyMgmt.pastTab") },
+    { id: "approved", title: t("propertyMgmt.approvedTab") },
+    { id: "rejected", title: t("propertyMgmt.rejectedTab") },
+    { id: "cancelled", title: t("propertyMgmt.cancelledTab") },
   ];
+  const timeframeLabels = {
+    upcoming: t("propertyMgmt.reservationTimeframeUpcoming", { defaultValue: "Upcoming" }),
+    past: t("propertyMgmt.pastTab"),
+  };
 
-  const filtered = selectedTab === "all" ? categorized : categorized.filter((b) => b.timeframe === selectedTab);
+  const filtered = (() => {
+    const match = BOOKING_TAB_MATCHERS[selectedTab] ?? BOOKING_TAB_MATCHERS.all;
+    const base = categorized.filter((b) => match(b));
+    const dateKey = (row) => String(row.date ?? row.starts_at ?? "").slice(0, 10);
+    const sortNewestFirst = selectedTab === "past" || selectedTab === "rejected" || selectedTab === "cancelled" || selectedTab === "approved";
+    return [...base].sort((a, b) => {
+      if (selectedTab === "all" && a.timeframe !== b.timeframe) {
+        return a.timeframe === "upcoming" ? -1 : 1;
+      }
+      const compare = dateKey(a).localeCompare(dateKey(b));
+      return sortNewestFirst ? -compare : compare;
+    });
+  })();
 
   return (
     <SafeAreaView style={propertyStyles.screenMuted} edges={["left", "right"]}>
@@ -191,6 +248,7 @@ export default function MyBooking() {
               const amenityObj = reservation.amenity ?? reservation;
               const amenityName = localizedField(amenityObj, "name") || (reservation.amenity_name ?? t("propertyMgmt.amenityFallback"));
               const dateLabel = formatDateTime(reservation.date ?? reservation.starts_at, null);
+              const scheduleLine = [dateLabel || null, reservation.time_slot || null].filter(Boolean).join(" · ");
               const canPay = canPayBooking(reservation);
               const awaitingReview =
                 reservation.status === "awaiting_payment" && reservation.booking_bill && !reservation.booking_bill.can_submit_proof;
@@ -205,7 +263,7 @@ export default function MyBooking() {
                 <View key={reservation.id} style={[styles.card, isPast && styles.cardPast]}>
                   <View style={styles.cardHeader}>
                     <View style={styles.titleBlock}>
-                      <Text style={styles.cardTitle} numberOfLines={2}>
+                      <Text style={[styles.cardTitle, isPast && styles.cardTitlePast]} numberOfLines={2}>
                         {amenityName}
                       </Text>
                       {reservation.status === "pending" ? (
@@ -222,35 +280,53 @@ export default function MyBooking() {
                         <Text style={styles.pendingNote}>{reservation.rejection_reason}</Text>
                       ) : null}
                     </View>
-                    <View style={[styles.statusPill, { backgroundColor: meta.bg }]}>
+                    <View style={[styles.statusPill, { backgroundColor: meta.bg }, isPast && styles.statusPillPast]}>
                       <Feather name={meta.icon} size={sf(11)} color={meta.color} />
-                      <Text style={[styles.statusText, { color: meta.color }]}>
+                      <Text style={[styles.statusText, { color: meta.color }, isPast && styles.statusTextPast]}>
                         {t(meta.label)}
                       </Text>
                     </View>
                   </View>
 
                   <View style={styles.details}>
-                    <View style={styles.detailRow}>
-                      <View style={styles.detailIcon}>
-                        <Feather name="calendar" size={sf(14)} color="#1B4F8A" />
-                      </View>
-                      <Text style={styles.detailText}>{dateLabel || t("propertyMgmt.dateTBD")}</Text>
-                    </View>
-                    {reservation.time_slot ? (
-                      <View style={styles.detailRow}>
-                        <View style={styles.detailIcon}>
-                          <Feather name="clock" size={sf(14)} color="#1B4F8A" />
-                        </View>
-                        <Text style={styles.detailText}>{reservation.time_slot}</Text>
+                    {selectedTab === "all" ? (
+                      <View
+                        style={[
+                          styles.timeframeChip,
+                          reservation.timeframe === "upcoming" ? styles.timeframeChipUpcoming : styles.timeframeChipPast,
+                        ]}
+                      >
+                        <Feather
+                          name={reservation.timeframe === "upcoming" ? "calendar" : "archive"}
+                          size={sf(10)}
+                          color={reservation.timeframe === "upcoming" ? "#0F766E" : "#64748B"}
+                        />
+                        <Text
+                          style={[
+                            styles.timeframeChipText,
+                            reservation.timeframe === "upcoming"
+                              ? styles.timeframeChipTextUpcoming
+                              : styles.timeframeChipTextPast,
+                          ]}
+                        >
+                          {timeframeLabels[reservation.timeframe]}
+                        </Text>
                       </View>
                     ) : null}
+                    <View style={styles.detailRow}>
+                      <View style={[styles.detailIcon, isPast && styles.detailIconPast]}>
+                        <Feather name="calendar" size={sf(13)} color={isPast ? "#94A3B8" : "#1B4F8A"} />
+                      </View>
+                      <Text style={[styles.detailText, isPast && styles.detailTextPast]}>
+                        {scheduleLine || t("propertyMgmt.dateTBD")}
+                      </Text>
+                    </View>
                     {Number(reservation.booking_fee ?? 0) > 0 ? (
                       <View style={styles.detailRow}>
-                        <View style={styles.detailIcon}>
-                          <Feather name="credit-card" size={sf(14)} color="#1B4F8A" />
+                        <View style={[styles.detailIcon, isPast && styles.detailIconPast]}>
+                          <Feather name="credit-card" size={sf(13)} color={isPast ? "#94A3B8" : "#1B4F8A"} />
                         </View>
-                        <Text style={styles.detailText}>
+                        <Text style={[styles.detailText, isPast && styles.detailTextPast]}>
                           {t("propertyMgmt.bookingFee")}: ${Number(reservation.booking_fee).toFixed(Number(reservation.booking_fee) % 1 === 0 ? 0 : 2)}
                         </Text>
                       </View>
@@ -272,14 +348,26 @@ export default function MyBooking() {
                   ) : null}
                   {canCancel ? (
                     <Pressable
-                      style={({ pressed }) => [styles.cancelBtn, pressed && styles.pressed]}
-                      onPress={() => handleCancel(reservation)}
+                      style={({ pressed }) => [
+                        styles.cancelBtn,
+                        cancellingId === reservation.id && styles.cancelBtnBusy,
+                        pressed && cancellingId !== reservation.id && styles.pressed,
+                      ]}
+                      onPress={() => void handleCancel(reservation)}
+                      disabled={cancellingId === reservation.id}
                       accessibilityRole="button"
+                      accessibilityState={{ disabled: cancellingId === reservation.id, busy: cancellingId === reservation.id }}
                       accessibilityLabel={cancelLabel}
                     >
                       <View style={styles.cancelInner}>
-                        <Feather name="x" size={sf(15)} color="#DC2626" />
-                        <Text style={styles.cancelText}>{cancelLabel}</Text>
+                        {cancellingId === reservation.id ? (
+                          <ActivityIndicator color="#DC2626" size="small" />
+                        ) : (
+                          <>
+                            <Feather name="x" size={sf(15)} color="#DC2626" />
+                            <Text style={styles.cancelText}>{cancelLabel}</Text>
+                          </>
+                        )}
                       </View>
                     </Pressable>
                   ) : null}
@@ -302,17 +390,12 @@ export default function MyBooking() {
             />
           ) : null}
 
-          <View style={styles.reminder}>
-            <View style={styles.reminderIcon}>
-              <Feather name="bell" size={sf(18)} color="#047857" />
+          {upcomingCount > 0 && selectedTab !== "past" ? (
+            <View style={styles.reminderCompact} accessibilityRole="text">
+              <Feather name="bell" size={sf(14)} color="#047857" style={styles.reminderCompactIcon} />
+              <Text style={styles.reminderCompactText}>{t("propertyMgmt.autoRemindersMsg")}</Text>
             </View>
-            <View style={styles.reminderBody}>
-              <Text style={styles.reminderTitle}>{t("propertyMgmt.autoReminders")}</Text>
-              <Text style={styles.reminderText}>
-                {t("propertyMgmt.autoRemindersMsg")}
-              </Text>
-            </View>
-          </View>
+          ) : null}
         </ScrollView>
       )}
     </SafeAreaView>
@@ -397,7 +480,7 @@ const styles = StyleSheet.create({
   },
   cardPast: {
     backgroundColor: "#F8FAFC",
-    borderColor: "#E5E7EB",
+    borderColor: "#E2E8F0",
     ...Platform.select({
       ios: { boxShadow: "none" },
       android: { elevation: 0 },
@@ -420,6 +503,11 @@ const styles = StyleSheet.create({
     lineHeight: sf(20),
     color: "#0F172A",
     fontWeight: "700",
+    textTransform: "capitalize",
+  },
+  cardTitlePast: {
+    color: "#475569",
+    fontWeight: "600",
   },
   pendingNote: {
     fontFamily: Fonts.medium,
@@ -443,19 +531,50 @@ const styles = StyleSheet.create({
     lineHeight: sf(14),
     fontWeight: "600",
   },
+  statusPillPast: { opacity: 0.82 },
+  statusTextPast: { fontWeight: "500" },
   details: {
-    gap: sw(8),
+    gap: sw(6),
     paddingTop: sw(2),
   },
+  timeframeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: sw(4),
+    paddingVertical: sw(4),
+    paddingHorizontal: sw(9),
+    borderRadius: 999,
+    marginBottom: sw(4),
+  },
+  timeframeChipUpcoming: {
+    backgroundColor: "#E7F8F4",
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+  },
+  timeframeChipPast: {
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  timeframeChipText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: sf(10),
+    lineHeight: sf(13),
+    fontWeight: "600",
+    letterSpacing: 0.2,
+  },
+  timeframeChipTextUpcoming: { color: "#0F766E" },
+  timeframeChipTextPast: { color: "#475569" },
   detailRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: sw(10),
   },
   detailIcon: {
-    width: sw(32),
-    height: sw(32),
-    borderRadius: sw(10),
+    width: sw(28),
+    height: sw(28),
+    borderRadius: sw(8),
     backgroundColor: "#D1FAF5",
     alignItems: "center",
     justifyContent: "center",
@@ -470,6 +589,8 @@ const styles = StyleSheet.create({
     color: "#334155",
     fontWeight: "500",
   },
+  detailIconPast: { backgroundColor: "#E8EDF3" },
+  detailTextPast: { color: "#64748B", fontWeight: "400" },
   payBtn: {
     marginTop: sw(2),
     backgroundColor: "#1B4F8A",
@@ -488,6 +609,7 @@ const styles = StyleSheet.create({
     includeFontPadding: false,
     textAlignVertical: "center",
   },
+  cancelBtnBusy: { opacity: 0.72 },
   cancelBtn: {
     marginTop: sw(2),
     backgroundColor: "#FEF2F2",
@@ -515,38 +637,26 @@ const styles = StyleSheet.create({
     textAlignVertical: "center",
   },
   pressed: { opacity: 0.88 },
-  reminder: {
+  reminderCompact: {
     marginTop: sw(4),
     borderWidth: 1,
     borderColor: "#BBF7D0",
-    borderRadius: sw(16),
-    backgroundColor: "#F0FDF4",
-    padding: sw(14),
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: sw(12),
-  },
-  reminderIcon: {
-    width: sw(36),
-    height: sw(36),
     borderRadius: sw(12),
-    backgroundColor: "#DCFCE7",
+    backgroundColor: "#F0FDF4",
+    paddingVertical: sw(10),
+    paddingHorizontal: sw(12),
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
+    gap: sw(8),
   },
-  reminderBody: { flex: 1, minWidth: 0, gap: sw(2) },
-  reminderTitle: {
-    fontFamily: Fonts.bold,
-    fontSize: sf(13),
-    lineHeight: sf(18),
-    color: "#14532D",
-    fontWeight: "700",
-  },
-  reminderText: {
-    fontFamily: Fonts.regular,
+  reminderCompactIcon: { flexShrink: 0 },
+  reminderCompactText: {
+    flex: 1,
+    minWidth: 0,
+    fontFamily: Fonts.medium,
     fontSize: sf(12),
-    lineHeight: sf(17),
+    lineHeight: sf(16),
     color: "#15803D",
+    fontWeight: "500",
   },
 });

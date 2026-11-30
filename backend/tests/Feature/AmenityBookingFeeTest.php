@@ -237,6 +237,30 @@ class AmenityBookingFeeTest extends TestCase
         $this->assertSame('cancelled', DB::table('bookings')->where('id', $bookingId)->value('status'));
     }
 
+    public function test_resident_cancel_pending_is_idempotent_when_already_cancelled(): void
+    {
+        ['community' => $community, 'admin' => $admin, 'resident' => $resident] = $this->seedCommunity();
+        $amenityId = $this->createAmenity($community->id, $admin->id);
+
+        Sanctum::actingAs($resident);
+        $bookingId = $this->postJson('/api/v1/bookings', [
+            'amenity_id' => $amenityId,
+            'date' => now()->addDay()->toDateString(),
+            'time_slot' => '4:00 PM - 5:00 PM',
+        ])->assertCreated()->json('data.id');
+
+        $this->deleteJson("/api/v1/bookings/{$bookingId}")
+            ->assertOk()
+            ->assertJsonPath('message', 'Booking cancelled');
+
+        $this->deleteJson("/api/v1/bookings/{$bookingId}")
+            ->assertOk()
+            ->assertJsonPath('message', 'Booking cancelled')
+            ->assertJsonPath('already_cancelled', true);
+
+        $this->assertSame('cancelled', DB::table('bookings')->where('id', $bookingId)->value('status'));
+    }
+
     public function test_resident_cancel_after_approval_withdraws_unpaid_bill_and_frees_slot(): void
     {
         ['community' => $community, 'admin' => $admin, 'resident' => $resident] = $this->seedCommunity();

@@ -3,7 +3,16 @@ import { extractStoragePath, resolveMediaUrl } from "../utils/profile-display";
 import { ensureFeedCommunityContext } from "./feed-context";
 import { API_BASE_URL } from "../constants/api-config";
 import { getCommunityId, getToken } from "./auth-session";
-import { guessImageMeta, uploadMultipartFile } from "../utils/upload-form-data";
+import {
+  getLocalAssetByteSize,
+  guessImageMeta,
+  uploadMultipartFile,
+} from "../utils/upload-form-data";
+import { LIMITS } from "../utils/form-validation";
+import { withTimeout } from "../utils/promise-timeout";
+import { isNetworkLikeError, looksLikeNetworkFailureMessage } from "../utils/api-error-core";
+import { isDeviceOffline } from "./connectivity";
+import { ApiError } from "./api-error";
 import { HOME_SECTION_CARD_LIMIT } from "../constants/home-sections";
 import { parseApiDate } from "../utils/parse-api-date";
 import i18n, { localizedField } from "../i18n";
@@ -198,6 +207,7 @@ export function normalizePost(raw) {
     comments: raw.comments_count ?? raw.comments ?? 0,
     liked_by_me: raw.liked_by_me ?? false,
     is_mine: raw.is_mine ?? false,
+    is_edited: Boolean(raw.is_edited || raw.poll?.edited),
     author_role: raw.author_role ?? raw.user?.role ?? null,
     can_block: raw.can_block,
     can_report: raw.can_report,
@@ -249,10 +259,9 @@ export function areFeedPostsUnchanged(prev, next) {
       && post.status === other.status
       && post.is_sensitive === other.is_sensitive
       && post.report_status === other.report_status
-      && post.poll?.total_votes === other.poll?.total_votes
-      && post.poll?.voted_option_id === other.poll?.voted_option_id
-      && post.poll?.closed === other.poll?.closed
-      && JSON.stringify(post.poll?.voted_option_ids ?? []) === JSON.stringify(other.poll?.voted_option_ids ?? [])
+      && Boolean(post.is_edited) === Boolean(other.is_edited)
+      && (post.updated_at ?? "") === (other.updated_at ?? "")
+      && JSON.stringify(post.poll ?? null) === JSON.stringify(other.poll ?? null)
     );
   });
 }
@@ -372,6 +381,35 @@ export function parsePostBodyForEdit(rawBody) {
   };
 }
 
+/** Localized “— feeling …” trailer line stored in post body. */
+export function buildPostFeelingLine(feeling, t = i18n.t.bind(i18n)) {
+  if (!feeling?.labelKey) return null;
+  return `— ${t("feed.createPost.feeling", { label: t(`feed.createPost.feelings.${feeling.labelKey}`) })} ${feeling.emoji}`;
+}
+
+export function buildPostLocationLine(location) {
+  if (!location) return null;
+  return `📍 ${location}`;
+}
+
+/** Exact payload stored in `content` / `body` (main text + optional feeling/location lines). */
+export function buildPostStoredContent({ text, feeling, location, photoCaption, t = i18n.t.bind(i18n) }) {
+  const base = String(text ?? "").trim() || photoCaption || "";
+  const extras = [buildPostFeelingLine(feeling, t), buildPostLocationLine(location)].filter(Boolean);
+  return [base, ...extras].filter(Boolean).join("\n");
+}
+
+/**
+ * Characters reserved for feeling/location trailers so main text can still fill
+ * up to LIMITS.feedPost before metadata is appended.
+ */
+export function feedPostMetadataOverhead({ feeling, location, hasComposeBase, t = i18n.t.bind(i18n) }) {
+  const extras = [buildPostFeelingLine(feeling, t), buildPostLocationLine(location)].filter(Boolean);
+  if (!extras.length) return 0;
+  const extrasLen = extras.join("\n").length;
+  return extrasLen + (hasComposeBase ? 1 : 0);
+}
+
 export async function fetchFeedTopics() {
   const res = await apiRequest("/feed/topics");
   return res.data ?? [];
@@ -418,6 +456,30 @@ export async function searchFeed({ q = "", topic } = {}) {
   return fetchFeed({ q, topic, perPage: 20 });
 }
 
+const POST_IMAGE_UPLOAD_TIMEOUT_MS = 30_000;
+
+async function normalizeFeedUploadTransportError(err) {
+  if (err instanceof ApiError && (err.code === "TIMEOUT" || err.code === "NETWORK_ERROR")) {
+    return new ApiError(i18n.t("feed.createPost.noInternetConnection"), {
+      status: err.status,
+      code: err.code,
+    });
+  }
+  if (isNetworkLikeError(err) || looksLikeNetworkFailureMessage(err?.message)) {
+    return new ApiError(i18n.t("feed.createPost.noInternetConnection"), {
+      code: "NETWORK_ERROR",
+      status: 0,
+    });
+  }
+  if (await isDeviceOffline()) {
+    return new ApiError(i18n.t("feed.createPost.noInternetConnection"), {
+      code: "NETWORK_ERROR",
+      status: 0,
+    });
+  }
+  return err;
+}
+
 export async function uploadPostImage(uri, assetMeta = {}) {
   await ensureFeedCommunityContext();
 
@@ -429,21 +491,37 @@ export async function uploadPostImage(uri, assetMeta = {}) {
   const communityId = await getCommunityId();
   const { mimeType } = guessImageMeta(uri, assetMeta, "post-image");
 
-  const body = await uploadMultipartFile({
-    url: `${API_BASE_URL}/feed/upload-image`,
-    uri,
-    fieldName: "image",
-    token,
-    mimeType,
-    headers: communityId ? { "X-Community-Id": String(communityId) } : {},
-  });
-
-  const imageUrl = resolveMediaUrl(body?.data?.image_url);
-  if (!imageUrl) {
-    throw new Error(i18n.t("imagePicker.uploadFailed"));
+  const byteSize = await getLocalAssetByteSize({ uri, ...assetMeta });
+  if (byteSize > LIMITS.postImageMaxBytes) {
+    throw new Error(i18n.t("feed.createPost.imageTooLarge"));
   }
 
-  return { image_url: imageUrl };
+  try {
+    const body = await withTimeout(
+      uploadMultipartFile({
+        url: `${API_BASE_URL}/feed/upload-image`,
+        uri,
+        fieldName: "image",
+        token,
+        mimeType,
+        headers: communityId ? { "X-Community-Id": String(communityId) } : {},
+      }),
+      POST_IMAGE_UPLOAD_TIMEOUT_MS,
+      {
+        message: i18n.t("feed.createPost.noInternetConnection"),
+        code: "TIMEOUT",
+      },
+    );
+
+    const imageUrl = resolveMediaUrl(body?.data?.image_url);
+    if (!imageUrl) {
+      throw new Error(i18n.t("imagePicker.uploadFailed"));
+    }
+
+    return { image_url: imageUrl };
+  } catch (err) {
+    throw await normalizeFeedUploadTransportError(err);
+  }
 }
 
 export async function createPost({ content, category = "general", imageUrl, poll } = {}) {
@@ -469,6 +547,20 @@ export async function createPost({ content, category = "general", imageUrl, poll
 
 export async function deletePost(postId) {
   await apiRequest(`/feed/${postId}`, { method: "DELETE" });
+}
+
+export async function updatePollPost(postId, poll) {
+  await ensureFeedCommunityContext();
+
+  const res = await apiRequest(`/feed/${postId}`, {
+    method: "PUT",
+    body: { poll },
+  });
+
+  return {
+    post: normalizePost(res.data),
+    message: res.message ?? i18n.t("feed.createPost.pollUpdated"),
+  };
 }
 
 export async function updatePost(

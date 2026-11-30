@@ -619,40 +619,48 @@ class AmenityController extends Controller
     /** DELETE /v1/bookings/{id} — booker or community admin in scope. */
     public function cancelBooking(int $id): JsonResponse
     {
-        $booking = DB::table('bookings')->where('id', $id)->first();
-        if (! $booking) {
-            return response()->json(['message' => 'Booking not found'], 404);
-        }
-
         $user = auth()->user();
-        $isBooker = (int) $booking->user_id === (int) $user->id;
-        $canAdminCancel = false;
-        if (! $isBooker) {
-            $scoped = $this->findBookingWithAmenity($id);
-            if ($scoped && AdminRoleService::isActiveCommunityAdmin($user)) {
-                $communityId = AdminRoleService::resolveAdminCommunityScope($user, request());
-                $canAdminCancel = $communityId && (int) ($scoped->community_id ?? 0) === (int) $communityId;
+
+        return DB::transaction(function () use ($id, $user) {
+            $booking = DB::table('bookings')->where('id', $id)->lockForUpdate()->first();
+            if (! $booking) {
+                return response()->json(['message' => 'Booking not found'], 404);
             }
-        }
-        if (! $isBooker && ! $canAdminCancel) {
-            return response()->json(['message' => 'Booking not found'], 404);
-        }
 
-        if (! in_array($booking->status, ['pending', 'awaiting_payment', 'confirmed'], true)) {
-            return response()->json([
-                'message' => 'Only pending or confirmed reservations can be cancelled.',
-            ], 422);
-        }
+            $isBooker = (int) $booking->user_id === (int) $user->id;
+            $canAdminCancel = false;
+            if (! $isBooker) {
+                $scoped = $this->findBookingWithAmenity($id);
+                if ($scoped && AdminRoleService::isActiveCommunityAdmin($user)) {
+                    $communityId = AdminRoleService::resolveAdminCommunityScope($user, request());
+                    $canAdminCancel = $communityId && (int) ($scoped->community_id ?? 0) === (int) $communityId;
+                }
+            }
+            if (! $isBooker && ! $canAdminCancel) {
+                return response()->json(['message' => 'Booking not found'], 404);
+            }
 
-        if (! app(AmenityCapacityService::class)->canCancel($booking)) {
-            return response()->json([
-                'message' => 'This reservation can no longer be cancelled after payment.',
-            ], 422);
-        }
+            if ($booking->status === 'cancelled') {
+                return response()->json([
+                    'message' => 'Booking cancelled',
+                    'already_cancelled' => true,
+                ]);
+            }
 
-        $this->refundBookingAchIfNeeded($booking, auth()->user(), 'Resident cancelled the reservation');
+            if (! in_array($booking->status, ['pending', 'awaiting_payment', 'confirmed'], true)) {
+                return response()->json([
+                    'message' => 'Only pending or confirmed reservations can be cancelled.',
+                ], 422);
+            }
 
-        DB::transaction(function () use ($id, $booking) {
+            if (! app(AmenityCapacityService::class)->canCancel($booking)) {
+                return response()->json([
+                    'message' => 'This reservation can no longer be cancelled after payment.',
+                ], 422);
+            }
+
+            $this->refundBookingAchIfNeeded($booking, $user, 'Resident cancelled the reservation');
+
             app(AmenitySharedBillService::class)->withdrawOpenBillsForCancelledBooking((int) $booking->id);
 
             if (Schema::hasTable('booking_slot_allocations')) {
@@ -660,16 +668,16 @@ class AmenityController extends Controller
             }
 
             DB::table('bookings')->where('id', $id)->update(['status' => 'cancelled', 'updated_at' => now()]);
+
+            ActivityLogService::user(
+                'booking_cancelled',
+                'Cancelled amenity booking #'.$id,
+                'Booking',
+                $id,
+            );
+
+            return response()->json(['message' => 'Booking cancelled']);
         });
-
-        ActivityLogService::user(
-            'booking_cancelled',
-            'Cancelled amenity booking #'.$id,
-            'Booking',
-            $id,
-        );
-
-        return response()->json(['message' => 'Booking cancelled']);
     }
 
     /** PATCH /v1/bookings/{id}/approve — amenity creator or community admin. */

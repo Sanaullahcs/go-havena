@@ -15,6 +15,7 @@ use App\Services\PushNotificationService;
 use App\Services\UserActingContextService;
 use App\Services\UserBlockService;
 use App\Support\MediaUrl;
+use App\Support\PollDuration;
 use App\Support\ReportTypes;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -422,6 +423,20 @@ class FeedController extends Controller
     {
         $this->assertNotGuestWrite($request, 'update_post');
 
+        $user = $request->user();
+        $post = DB::table('posts')
+            ->where('id', $id)
+            ->whereNull('deleted_at')
+            ->first();
+
+        if (! $post) {
+            return response()->json(['message' => 'Post not found.'], 404);
+        }
+
+        if (($post->category ?? '') === 'poll') {
+            return $this->updatePollPost($request, $post, $user);
+        }
+
         $request->validate([
             'body'         => 'sometimes|required_without:content|string|max:2000',
             'content'      => 'sometimes|required_without:body|string|max:2000',
@@ -432,19 +447,12 @@ class FeedController extends Controller
             'remove_image' => 'nullable|boolean',
         ]);
 
-        $user = $request->user();
-        $post = DB::table('posts')
-            ->where('id', $id)
-            ->where('user_id', $user->id)
-            ->whereNull('deleted_at')
-            ->first();
-
-        if (! $post) {
+        if ((int) ($post->user_id ?? 0) !== (int) $user->id) {
             return response()->json(['message' => 'Post not found or not yours'], 403);
         }
 
-        if (($post->category ?? '') === 'poll' || $request->input('category') === 'poll') {
-            return response()->json(['message' => 'Polls cannot be edited.'], 422);
+        if ($request->input('category') === 'poll') {
+            return response()->json(['message' => 'A regular post cannot be converted into a poll.'], 422);
         }
 
         $data = ['updated_at' => now()];
@@ -2060,8 +2068,244 @@ class FeedController extends Controller
             ],
             'liked_by_me'    => in_array($post->id, $likedPostIds, true),
             'is_mine'        => (int) $post->user_id === $userId,
+            'is_edited'      => $this->postLooksEdited($post),
             'poll'           => ($post->category ?? '') === 'poll' ? ($post->poll_view ?? null) : null,
         ];
+    }
+
+    private function postLooksEdited(object $post): bool
+    {
+        try {
+            if (($post->category ?? '') === 'poll') {
+                $pollView = $post->poll_view ?? null;
+                if (is_array($pollView) && ($pollView['edited'] ?? false) === true) {
+                    return true;
+                }
+            }
+
+            $created = Carbon::parse($post->created_at ?? now());
+            $updated = Carbon::parse($post->updated_at ?? $post->created_at ?? now());
+
+            return $updated->gt($created);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    private function userCanEditPoll(User $user, object $post): bool
+    {
+        if ((int) ($post->user_id ?? 0) === (int) $user->id) {
+            return true;
+        }
+
+        if (AdminRoleService::isSystemAdmin($user)) {
+            return true;
+        }
+
+        if (! AdminRoleService::isCommunityAdminApproved($user)) {
+            return false;
+        }
+
+        $communityId = (int) ($post->community_id ?? 0);
+
+        return DB::table('community_memberships')
+            ->where('user_id', $user->id)
+            ->where('community_id', $communityId)
+            ->where('status', 'approved')
+            ->whereIn('role', ['admin', 'community_admin', 'moderator'])
+            ->exists();
+    }
+
+    private function pollEditMeta(User $user, object $post, object $poll, int $voteCount): array
+    {
+        $closed = Carbon::parse($poll->ends_at)->lte(now());
+        if ($closed || ! $this->userCanEditPoll($user, $post)) {
+            return [
+                'can_edit'    => false,
+                'edit_scope'  => 'none',
+                'has_votes'   => $voteCount > 0,
+            ];
+        }
+
+        if ($voteCount > 0) {
+            return [
+                'can_edit'    => true,
+                'edit_scope'  => 'description_only',
+                'has_votes'   => true,
+            ];
+        }
+
+        return [
+            'can_edit'    => true,
+            'edit_scope'  => 'full',
+            'has_votes'   => false,
+        ];
+    }
+
+    /** PUT /v1/feed/{id} — update poll (creator or community admin). */
+    private function updatePollPost(Request $request, object $post, User $user): JsonResponse
+    {
+        if (! $this->userCanEditPoll($user, $post)) {
+            return response()->json(['message' => 'Post not found or not yours'], 403);
+        }
+
+        $poll = DB::table('polls')->where('post_id', $post->id)->first();
+        if (! $poll) {
+            return response()->json(['message' => 'Poll not found.'], 404);
+        }
+
+        if (Carbon::parse($poll->ends_at)->lte(now())) {
+            return response()->json(['message' => 'Closed polls cannot be edited.'], 422);
+        }
+
+        $voteCount = (int) DB::table('poll_votes')->where('poll_id', $poll->id)->count();
+
+        $request->validate([
+            'poll' => 'required|array',
+        ], [
+            'poll.description.max' => 'Short description must be 500 characters or fewer.',
+        ]);
+
+        $pollInput = $request->input('poll', []);
+
+        if ($voteCount > 0) {
+            foreach (['question', 'options', 'voting_method'] as $lockedKey) {
+                if (array_key_exists($lockedKey, $pollInput)) {
+                    return response()->json([
+                        'message' => 'Poll question, options, and voting method cannot be changed after voting has started.',
+                    ], 422);
+                }
+            }
+
+            $request->validate([
+                'poll.description'    => 'nullable|string|max:500',
+                'poll.duration_days'  => 'nullable|integer|min:1|max:30',
+                'poll.duration_hours' => 'nullable|integer|min:1|max:720',
+            ]);
+
+            $description = trim((string) ($pollInput['description'] ?? ''));
+            $durationTouched = array_key_exists('duration_hours', $pollInput)
+                || array_key_exists('duration_days', $pollInput);
+
+            $pollUpdates = [
+                'description' => $description !== '' ? $description : null,
+                'updated_at'  => $editedAt = now(),
+            ];
+            $activityAfter = ['description' => $description !== '' ? $description : null];
+            $activityFields = ['description'];
+
+            if ($durationTouched) {
+                $pollDuration = PollDuration::resolve(
+                    $pollInput['duration_hours'] ?? null,
+                    $pollInput['duration_days'] ?? null,
+                );
+                $pollUpdates['duration_days'] = $pollDuration['duration_days'];
+                $pollUpdates['duration_hours'] = $pollDuration['duration_hours'];
+                $pollUpdates['ends_at'] = $pollDuration['ends_at'];
+                $activityAfter['ends_at'] = $pollDuration['ends_at'];
+                $activityFields = array_merge($activityFields, ['ends_at', 'duration_days', 'duration_hours']);
+            }
+
+            DB::table('polls')->where('id', $poll->id)->update($pollUpdates);
+            DB::table('posts')->where('id', $post->id)->update(['updated_at' => $editedAt]);
+
+            ActivityLogService::recordUpdate(
+                'post_updated',
+                'Post',
+                (int) $post->id,
+                ActivityLogService::snapshot($poll, $activityFields),
+                $activityAfter,
+                [],
+                null,
+                (int) $user->id,
+                ['related_item' => \Illuminate\Support\Str::limit((string) ($poll->question ?? ''), 80)],
+            );
+        } else {
+            $request->validate([
+                'poll.question'       => 'required|string|max:200',
+                'poll.description'    => 'nullable|string|max:500',
+                'poll.duration_days'    => 'nullable|integer|min:1|max:30',
+                'poll.duration_hours'   => 'nullable|integer|min:1|max:720',
+                'poll.voting_method'    => 'nullable|in:single,multiple',
+                'poll.options'          => 'required|array|min:2|max:20',
+                'poll.options.*'        => 'required|string|max:80',
+            ]);
+
+            $pollOptions = $this->normalizePollOptions($pollInput['options'] ?? []);
+            if (count($pollOptions) < 2) {
+                return response()->json(['message' => 'A poll needs at least 2 different options.'], 422);
+            }
+
+            $question = trim((string) $pollInput['question']);
+            $description = trim((string) ($pollInput['description'] ?? ''));
+            $votingMethod = ($pollInput['voting_method'] ?? 'single') === 'multiple' ? 'multiple' : 'single';
+            $pollDuration = PollDuration::resolve(
+                $pollInput['duration_hours'] ?? null,
+                $pollInput['duration_days'] ?? null,
+            );
+
+            DB::transaction(function () use ($poll, $post, $pollOptions, $question, $description, $votingMethod, $pollDuration, $user) {
+                $editedAt = now();
+                DB::table('posts')->where('id', $post->id)->update([
+                    'body'       => $question,
+                    'updated_at' => $editedAt,
+                ]);
+
+                DB::table('polls')->where('id', $poll->id)->update([
+                    'question'       => $question,
+                    'description'    => $description !== '' ? $description : null,
+                    'duration_days'  => $pollDuration['duration_days'],
+                    'duration_hours' => $pollDuration['duration_hours'],
+                    'voting_method'  => $votingMethod,
+                    'ends_at'        => $pollDuration['ends_at'],
+                    'updated_at'     => $editedAt,
+                ]);
+
+                DB::table('poll_options')->where('poll_id', $poll->id)->delete();
+                foreach ($pollOptions as $position => $label) {
+                    DB::table('poll_options')->insert([
+                        'poll_id'    => $poll->id,
+                        'label'      => $label,
+                        'position'   => $position,
+                        'created_at' => now(),
+                        'updated_at' => now(),
+                    ]);
+                }
+
+                ActivityLogService::recordUpdate(
+                    'post_updated',
+                    'Post',
+                    (int) $post->id,
+                    ActivityLogService::snapshot($poll, ['question', 'description', 'ends_at', 'voting_method']),
+                    [
+                        'question'      => $question,
+                        'description'   => $description !== '' ? $description : null,
+                        'ends_at'       => $pollDuration['ends_at'],
+                        'voting_method' => $votingMethod,
+                    ],
+                    [],
+                    null,
+                    (int) $user->id,
+                    ['related_item' => \Illuminate\Support\Str::limit($question, 80)],
+                );
+            });
+        }
+
+        $fresh = $this->basePostQuery((int) $post->community_id)
+            ->where('posts.id', $post->id)
+            ->first();
+
+        if ($fresh) {
+            [$fresh] = $this->hydratePolls($this->hydrateEngagementCounts([$fresh]), (int) $user->id, true);
+            if (isset($fresh->poll_view) && is_array($fresh->poll_view)) {
+                $fresh->poll_view['edited'] = true;
+            }
+        }
+
+        return response()->json([
+            'data'    => $fresh ? $this->formatPost($fresh, [], (int) $user->id) : null,
+            'message' => 'Poll updated.',
+        ]);
     }
 
     private function formatComment(
@@ -2402,7 +2646,19 @@ class FeedController extends Controller
                 }
             }
 
+            $voteCount = $pollVotes->count();
+            $viewer = $userId > 0 ? User::query()->find($userId) : null;
+            $editMeta = $viewer instanceof User
+                ? $this->pollEditMeta($viewer, $post, $poll, $voteCount)
+                : [
+                    'can_edit'   => false,
+                    'edit_scope' => 'none',
+                    'has_votes'  => $voteCount > 0,
+                ];
+
             $post->poll_view = [
+                ...$editMeta,
+                'edited'               => (string) ($poll->updated_at ?? '') !== (string) ($poll->created_at ?? ''),
                 'question'             => $poll->question,
                 'description'          => $poll->description,
                 'duration_days'        => (int) $poll->duration_days,

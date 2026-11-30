@@ -141,7 +141,9 @@ function residentBookingCard(booking) {
 function adminPendingCard(booking) {
   const amenityName = localizedField(booking.amenity ?? booking, "amenity_name") || localizedField(booking.amenity ?? {}, "name") || i18n.t("services.amenity");
   const residentName = booking.user_name ?? booking.resident_name ?? i18n.t("roles.resident");
-  const unit = booking.user_unit ? ` · ${i18n.t("profile.unit")} ${booking.user_unit}` : "";
+  const unit = booking.user_unit
+    ? ` · ${i18n.t("profile.unit", { number: booking.user_unit })}`
+    : "";
 
   return {
     id: `pending-${booking.id}`,

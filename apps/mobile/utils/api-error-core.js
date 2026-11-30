@@ -1,3 +1,5 @@
+import i18n from "../i18n";
+
 function isHtmlOrServerNoise(message) {
   if (!message) return false;
   const text = String(message);
@@ -108,6 +110,14 @@ function friendlyValidationMessage(message) {
 
   if (/failed to upload/i.test(text)) {
     return "The file could not be uploaded. Please take or choose the photo again, then retry.";
+  }
+
+  if (
+    /max:\s*5120/i.test(text) ||
+    /greater than 5120/i.test(text) ||
+    (/image/i.test(text) && /may not be greater than/i.test(text))
+  ) {
+    return i18n.t("feed.createPost.imageTooLarge");
   }
 
   if (looksLikeNetworkFailureMessage(text)) {

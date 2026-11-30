@@ -1074,4 +1074,111 @@ class FeedPostTest extends TestCase
             ->assertJsonPath('data.voters.0.selected_options.0.label', 'Evening')
             ->assertJsonCount(1, 'data.voters.0.selected_options');
     }
+
+    public function test_poll_edit_rules_before_and_after_votes(): void
+    {
+        ['community' => $community, 'admin' => $admin, 'resident' => $resident] = $this->seedCommunityWithAdmin();
+
+        $author = User::factory()->create([
+            'role'   => 'resident',
+            'status' => 'active',
+            'phone'  => '+201700000099',
+        ]);
+        CommunityMembership::query()->create([
+            'user_id'      => $author->id,
+            'community_id' => $community->id,
+            'role'         => 'member',
+            'status'       => 'approved',
+        ]);
+
+        Sanctum::actingAs($author);
+        $create = $this->postJson('/api/v1/feed', [
+            'category' => 'poll',
+            'poll' => [
+                'question'      => 'Should we add more bike racks?',
+                'description'   => 'Draft note',
+                'duration_days' => 5,
+                'options'       => ['Yes', 'No'],
+            ],
+        ], ['X-Community-Id' => (string) $community->id])->assertCreated();
+
+        $postId = (int) $create->json('data.id');
+        $create->assertJsonPath('data.poll.edit_scope', 'full');
+
+        $this->putJson('/api/v1/feed/'.$postId, [
+            'poll' => [
+                'question'      => 'Should we add covered bike racks?',
+                'description'   => 'Updated note',
+                'duration_days' => 3,
+                'options'       => ['Yes, covered', 'No thanks'],
+                'voting_method' => 'single',
+            ],
+        ], ['X-Community-Id' => (string) $community->id])
+            ->assertOk()
+            ->assertJsonPath('data.poll.question', 'Should we add covered bike racks?')
+            ->assertJsonPath('data.poll.description', 'Updated note')
+            ->assertJsonPath('data.is_edited', true);
+
+        $this->assertCount(2, DB::table('poll_options')->whereIn('poll_id', DB::table('polls')->where('post_id', $postId)->pluck('id'))->get());
+
+        Sanctum::actingAs($resident);
+        $yesId = (int) DB::table('poll_options')->where('poll_id', DB::table('polls')->where('post_id', $postId)->value('id'))->orderBy('id')->value('id');
+        $this->postJson('/api/v1/feed/'.$postId.'/vote', ['option_id' => $yesId], [
+            'X-Community-Id' => (string) $community->id,
+        ])->assertOk();
+
+        Sanctum::actingAs($author);
+        $this->putJson('/api/v1/feed/'.$postId, [
+            'poll' => [
+                'question'      => 'Changed question',
+                'description'   => 'Description only now',
+                'duration_days' => 1,
+                'options'       => ['Yes, covered', 'No thanks'],
+            ],
+        ], ['X-Community-Id' => (string) $community->id])
+            ->assertStatus(422);
+
+        $this->putJson('/api/v1/feed/'.$postId, [
+            'poll' => [
+                'description' => 'Description only now',
+            ],
+        ], ['X-Community-Id' => (string) $community->id])
+            ->assertOk()
+            ->assertJsonPath('data.poll.description', 'Description only now')
+            ->assertJsonPath('data.poll.has_votes', true)
+            ->assertJsonPath('data.poll.edit_scope', 'description_only');
+
+        $this->putJson('/api/v1/feed/'.$postId, [
+            'poll' => [
+                'duration_days' => 7,
+            ],
+        ], ['X-Community-Id' => (string) $community->id])
+            ->assertOk()
+            ->assertJsonPath('data.poll.duration_days', 7)
+            ->assertJsonPath('data.poll.has_votes', true);
+
+        $this->assertTrue(
+            \Illuminate\Support\Carbon::parse(
+                DB::table('polls')->where('post_id', $postId)->value('ends_at'),
+            )->greaterThan(now()->addDays(6)),
+        );
+
+        $this->assertSame(1, DB::table('poll_votes')->where('poll_id', DB::table('polls')->where('post_id', $postId)->value('id'))->count());
+
+        DB::table('polls')->where('post_id', $postId)->update(['ends_at' => now()->subMinute()]);
+        $this->putJson('/api/v1/feed/'.$postId, [
+            'poll' => ['description' => 'Too late'],
+        ], ['X-Community-Id' => (string) $community->id])
+            ->assertStatus(422)
+            ->assertJsonPath('message', 'Closed polls cannot be edited.');
+
+        app(\App\Services\CommunityBillingService::class)->activateManualSubscription($community, 'growth');
+        Sanctum::actingAs($admin);
+        DB::table('polls')->where('post_id', $postId)->update(['ends_at' => now()->addDay()]);
+        $this->putJson('/api/v1/feed/'.$postId, [
+            'poll' => ['description' => 'Admin clarified the poll'],
+        ], ['X-Community-Id' => (string) $community->id])
+            ->assertOk()
+            ->assertJsonPath('data.poll.description', 'Admin clarified the poll');
+    }
 }

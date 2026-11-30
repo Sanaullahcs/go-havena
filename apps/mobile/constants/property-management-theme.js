@@ -380,7 +380,7 @@ export function getPropertyHubHeroCopy(isAdmin, t, { reservationCount = 0 } = {}
   const subtitle =
     count > 0
       ? t("services.upcomingBookingCount", { count })
-      : t("services.browseAndReserve");
+      : t("services.viewManageBookings");
 
   return {
     eyebrow: t("services.heroAdminReservationEyebrow"),

@@ -27,9 +27,14 @@ import {
   likePost,
   parsePostDisplayContent,
   isSensitivePost,
+  isPollPost,
   feedDetailsParams,
   TOPIC_LABEL_KEY,
 } from "../../../../services/feed-api";
+import {
+  mergeFeedPostIntoList,
+  subscribeFeedPostUpdated,
+} from "../../../../services/feed-post-updates";
 import FeedSensitiveContent from "../../../../components/feed/feed-sensitive-content";
 import { fetchMe } from "../../../../services/profile-api";
 import { getProfileFields, mediaImageSource } from "../../../../utils/profile-display";
@@ -253,6 +258,12 @@ export default function MyPosts() {
     bootstrap();
   }, [bootstrap]);
 
+  useEffect(() => {
+    return subscribeFeedPostUpdated((updated) => {
+      setPosts((prev) => mergeFeedPostIntoList(prev, updated));
+    });
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       if (!hasLoadedRef.current) {
@@ -311,7 +322,10 @@ export default function MyPosts() {
     (post) => {
       router.push({
         pathname: "/screens/create-post",
-        params: { postId: String(post.id) },
+        params: {
+          postId: String(post.id),
+          ...(isPollPost(post) ? { poll: "1" } : {}),
+        },
       });
     },
     [router],

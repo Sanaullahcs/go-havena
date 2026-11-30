@@ -265,6 +265,7 @@ function AppDialogModal({ config, onClose }) {
 export function AppDialogProvider({ children }) {
   const [config, setConfig] = useState({ visible: false });
   const resolverRef = useRef(null);
+  const dialogActionTakenRef = useRef(false);
 
   const closeDialog = useCallback((result) => {
     setConfig((current) => ({ ...current, visible: false }));
@@ -275,6 +276,7 @@ export function AppDialogProvider({ children }) {
   const showDialog = useCallback((options) => {
     return new Promise((resolve) => {
       resolverRef.current = resolve;
+      dialogActionTakenRef.current = false;
       setConfig({
         visible: true,
         type: options.type ?? "info",
@@ -290,6 +292,8 @@ export function AppDialogProvider({ children }) {
         actions: (options.actions ?? [{ label: i18n.t("common.ok"), variant: "primary" }]).map((action) => ({
           ...action,
           onPress: () => {
+            if (dialogActionTakenRef.current) return;
+            dialogActionTakenRef.current = true;
             closeDialog(action.key ?? action.label);
             setTimeout(() => action.onPress?.(), 0);
           },

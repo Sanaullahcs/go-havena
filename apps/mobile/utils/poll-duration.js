@@ -23,3 +23,16 @@ export function toPollDurationApiPayload(selection) {
 export function presetsForUnit(unit) {
   return unit === "hours" ? POLL_HOUR_PRESETS : POLL_DAY_PRESETS;
 }
+
+/** Reverse API poll duration into PollDurationPicker state. */
+export function pollDurationFromApi(poll = {}) {
+  const hours = Number(poll.duration_hours);
+  if (Number.isFinite(hours) && hours > 0) {
+    const kind = POLL_HOUR_PRESETS.includes(hours) ? "preset" : "custom";
+    return { unit: "hours", kind, value: hours };
+  }
+
+  const days = Number(poll.duration_days) || 1;
+  const kind = POLL_DAY_PRESETS.includes(days) ? "preset" : "custom";
+  return { unit: "days", kind, value: days };
+}
