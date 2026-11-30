@@ -553,7 +553,7 @@ class AgreementService
         }
         $documents = DB::table('community_documents')
             ->whereIn('id', $documentIds)
-            ->get(['id', 'assignment_scope', 'publication_status']);
+            ->get(['id', 'community_id', 'assignment_scope', 'publication_status']);
         $scopes = $documents->keyBy('id');
         $rows = DB::table('community_document_assignments as a')
             ->leftJoin('units as un', 'un.id', '=', 'a.unit_id')
@@ -563,6 +563,7 @@ class AgreementService
                 'a.user_id',
                 DB::raw('COALESCE(NULLIF(a.unit_label, ""), un.unit_number) as unit_number'),
             ]);
+        $this->fillMissingAssignmentUnits($rows, $documents->pluck('community_id')->map(fn ($id) => (int) $id)->unique()->all());
         $byDoc = $rows->groupBy('document_id');
         $labels = [];
         foreach ($documentIds as $documentId) {
@@ -611,6 +612,60 @@ class AgreementService
         }
 
         return ucfirst($scope);
+    }
+
+    /**
+     * Agreements often store no unit. The resident's current unit is the source of truth.
+     *
+     * @param  \Illuminate\Support\Collection<int, object>  $rows
+     * @param  list<int>  $communityIds
+     */
+    private function fillMissingAssignmentUnits($rows, array $communityIds): void
+    {
+        $userIds = $rows
+            ->filter(static fn ($row) => ! is_string($row->unit_number) || trim($row->unit_number) === '')
+            ->pluck('user_id')
+            ->map(static fn ($id) => (int) $id)
+            ->filter()
+            ->unique()
+            ->values();
+        if ($userIds->isEmpty() || $communityIds === []) {
+            return;
+        }
+
+        $live = DB::table('unit_residents as ur')
+            ->join('units as un', 'un.id', '=', 'ur.unit_id')
+            ->whereIn('ur.community_id', $communityIds)
+            ->whereIn('ur.user_id', $userIds)
+            ->where('ur.status', 'active')
+            ->whereNull('ur.left_at')
+            ->orderBy('un.unit_number')
+            ->get(['ur.user_id', 'un.unit_number']);
+        $byUser = $live->groupBy('user_id');
+
+        $profileUnits = DB::table('profiles')
+            ->whereIn('user_id', $userIds)
+            ->whereNotNull('unit_number')
+            ->where('unit_number', '!=', '')
+            ->pluck('unit_number', 'user_id');
+
+        foreach ($rows as $row) {
+            if (is_string($row->unit_number) && trim($row->unit_number) !== '') {
+                continue;
+            }
+            $numbers = $byUser->get($row->user_id, collect())
+                ->pluck('unit_number')
+                ->filter(static fn ($value) => is_string($value) && trim($value) !== '')
+                ->map(static fn ($value) => trim((string) $value))
+                ->unique()
+                ->values();
+            if ($numbers->isEmpty()) {
+                $fallback = trim((string) ($profileUnits[$row->user_id] ?? ''));
+                $row->unit_number = $fallback !== '' ? $fallback : null;
+                continue;
+            }
+            $row->unit_number = $numbers->join(', ');
+        }
     }
 
     public function stats(int $documentId): array

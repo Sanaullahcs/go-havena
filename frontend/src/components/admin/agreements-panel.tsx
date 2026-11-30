@@ -5,7 +5,7 @@ import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { isAdminSearchPending } from "@/lib/admin/table-loading";
 import { subscribeForegroundNotification } from "@/lib/notifications/foreground-notification-events";
 import { createPortal } from "react-dom";
-import { AlarmClock, ArrowLeft, ArrowRight, Bell, Building2, Check, CheckCircle2, ClipboardCheck, Clock, Download, FileText, Files, Home, PenLine, RotateCcw, Search, SlidersHorizontal, Upload, UserRound, Users, X } from "lucide-react";
+import { AlarmClock, ArrowLeft, ArrowRight, Bell, Building2, Check, CheckCircle2, ClipboardCheck, Clock, Download, FileText, Files, Home, PenLine, RotateCcw, Search, Upload, UserRound, Users, X } from "lucide-react";
 import { CharCount } from "@/components/admin/char-count";
 import { AdminActionsMenu, type AdminMenuAction } from "@/components/admin/admin-actions-menu";
 import { AdminBadge, DataTable, DtPagination, StatTile } from "@/components/admin/ui";
@@ -87,6 +87,19 @@ function agreementListBadge(row: AgreementSummary): { label: string; tone: "gree
   return { label: agreementStatusLabel(row.publication_status) || "Draft", tone: "slate" };
 }
 
+function compactSearch(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function recipientMatchesQuery(row: AgreementRecipient, query: string) {
+  if (!query) return true;
+  const fields = [row.resident_name, row.resident_email ?? "", row.unit_label ?? ""];
+  if (fields.some((field) => field.toLowerCase().includes(query))) return true;
+  const compact = compactSearch(query);
+  if (!compact) return false;
+  return fields.some((field) => compactSearch(field).includes(compact));
+}
+
 function recipientStatusLabel(status: string) {
   if (status === "pending" || status === "viewed") return "Pending";
   if (status === "overdue") return "Overdue";
@@ -146,19 +159,22 @@ export function AgreementsPanel({
   openCreateRef?: { current: (() => void) | null };
 }) {
   const [rows, setRows] = useState<AgreementSummary[]>([]);
-  const [meta, setMeta] = useState({ current_page: 1, last_page: 1, total: 0, counts: EMPTY_COUNTS });
+  const [meta, setMeta] = useState({
+    current_page: 1,
+    last_page: 1,
+    total: 0,
+    counts: EMPTY_COUNTS,
+    overview: EMPTY_COUNTS,
+    notice: null as string | null,
+  });
   const [page, setPage] = useState(1);
-  const [searchInput, setSearchInput] = useState("");
   const [personInput, setPersonInput] = useState("");
   const [unitInput, setUnitInput] = useState("");
-  const debouncedSearch = useDebouncedValue(searchInput, 400);
-  const debouncedPerson = useDebouncedValue(personInput, 400);
-  const debouncedUnit = useDebouncedValue(unitInput, 400);
-  const search = debouncedSearch.trim();
+  const debouncedPerson = useDebouncedValue(personInput, 350);
+  const debouncedUnit = useDebouncedValue(unitInput, 350);
   const person = debouncedPerson.trim();
   const unit = debouncedUnit.trim();
   const isSearchPending =
-    isAdminSearchPending(searchInput, debouncedSearch) ||
     isAdminSearchPending(personInput, debouncedPerson) ||
     isAdminSearchPending(unitInput, debouncedUnit);
   const [category, setCategory] = useState("all");
@@ -179,7 +195,6 @@ export function AgreementsPanel({
     try {
       const res = await fetchAgreements({
         status,
-        search,
         resident: person,
         unit,
         category,
@@ -191,18 +206,22 @@ export function AgreementsPanel({
       if (!silent || signature !== listSignatureRef.current) {
         listSignatureRef.current = signature;
         setRows(res.data);
-        setMeta(res.meta);
+        setMeta({
+          ...res.meta,
+          overview: res.meta.overview ?? res.meta.counts,
+          notice: res.meta.notice ?? null,
+        });
       }
     } catch (err) {
       if (!silent) toastError(apiError(err));
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [page, status, search, category, person, unit]);
+  }, [page, status, person, unit, category]);
 
   useEffect(() => {
     setPage(1);
-  }, [search, person, unit, category, status]);
+  }, [person, unit, category, status]);
 
   useEffect(() => {
     void load(page);
@@ -215,6 +234,7 @@ export function AgreementsPanel({
 
   const openDetail = async (id: number) => {
     try {
+      setRecipientQuery(unit || person);
       setDetail(await fetchAgreement(id));
       setCreating(false);
     } catch (err) {
@@ -231,7 +251,7 @@ export function AgreementsPanel({
   };
 
   const refreshOpen = async (id: number) => {
-    await load(page);
+    await load(page, true);
     if (detail?.id === id) {
       try {
         setDetail(await fetchAgreement(id));
@@ -431,15 +451,15 @@ export function AgreementsPanel({
   };
 
   const counts = meta.counts ?? EMPTY_COUNTS;
+  const overview = meta.overview ?? counts;
 
   const clearRecipientSearch = () => {
-    setSearchInput("");
     setPersonInput("");
     setUnitInput("");
     setPage(1);
   };
 
-  const filtersActive = Boolean(search || person || unit);
+  const filtersActive = Boolean(person || unit);
 
   const filters = [
     { key: "all", label: "All", count: counts.all, icon: <Files strokeWidth={2.25} /> },
@@ -450,70 +470,21 @@ export function AgreementsPanel({
 
   return (
     <div className="space-y-4">
-      <section
-        className="overflow-hidden rounded-2xl border border-[color:var(--brand-border)] bg-gradient-to-r from-white via-[var(--mint)]/40 to-[var(--canvas)] p-4 shadow-sm"
-        aria-label="Search agreements"
-      >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-[var(--deep-teal)] shadow-sm ring-1 ring-[var(--mint)]">
-              <SlidersHorizontal className="h-4 w-4" strokeWidth={2.25} />
-            </span>
-            <div>
-              <p className="text-sm font-semibold text-slate-900">Search agreements</p>
-              <p className="text-xs text-slate-500">Matches title, resident name, email, or unit number — updates as you type</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        {[
+          ["Agreements", overview.all, "from-white to-[#F8FBFF]", "text-[#0A2A43]", "bg-[#1B4F8A]"],
+          ["Waiting", overview.pending ?? 0, "from-white to-[#F0FDFA]", "text-[#0F766E]", "bg-[#14B8A6]"],
+          ["Overdue", overview.overdue ?? 0, "from-white to-[#FFFBEB]", "text-[#D97706]", "bg-[#F59E0B]"],
+          ["Fully signed", overview.signed ?? 0, "from-white to-[#F8FAFC]", "text-slate-500", "bg-slate-300"],
+        ].map(([label, value, wash, color, bar]) => (
+          <div key={String(label)} className={`overflow-hidden rounded-2xl border border-slate-100 bg-gradient-to-br ${wash} shadow-sm`}>
+            <div className={`h-1 ${bar}`} />
+            <div className="px-4 py-4">
+              <p className={`text-3xl font-semibold tracking-tight ${color}`}>{value}</p>
+              <p className="mt-1 text-sm text-slate-500">{label}</p>
             </div>
           </div>
-          {filtersActive || isSearchPending ? (
-            <button type="button" onClick={clearRecipientSearch} className="nl-btn-secondary h-9 px-3 text-xs">
-              <RotateCcw className="h-3.5 w-3.5" strokeWidth={2.25} />
-              Clear filters
-            </button>
-          ) : null}
-        </div>
-        <div className="grid gap-3 lg:grid-cols-3">
-          <label className="min-w-0">
-            <span className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <FileText className="h-3.5 w-3.5 text-slate-400" strokeWidth={2.25} />
-              Agreement
-            </span>
-            <input
-              value={searchInput}
-              onChange={(event) => setSearchInput(event.target.value)}
-              placeholder="Title, category, or description"
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none ring-[var(--mint)] placeholder:text-slate-400 focus:border-[var(--teal)] focus:ring-2"
-            />
-          </label>
-          <label className="min-w-0">
-            <span className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <UserRound className="h-3.5 w-3.5 text-slate-400" strokeWidth={2.25} />
-              Resident name or email
-            </span>
-            <input
-              value={personInput}
-              onChange={(event) => setPersonInput(event.target.value)}
-              placeholder="e.g. Syed or syed@gohavena.com"
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none ring-[var(--mint)] placeholder:text-slate-400 focus:border-[var(--teal)] focus:ring-2"
-            />
-          </label>
-          <label className="min-w-0">
-            <span className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600">
-              <Building2 className="h-3.5 w-3.5 text-slate-400" strokeWidth={2.25} />
-              Unit number
-            </span>
-            <input
-              value={unitInput}
-              onChange={(event) => setUnitInput(event.target.value)}
-              placeholder="e.g. A-101"
-              className="h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm text-slate-800 outline-none ring-[var(--mint)] placeholder:text-slate-400 focus:border-[var(--teal)] focus:ring-2"
-            />
-          </label>
-        </div>
-      </section>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <StatTile label="Agreements" value={String(counts.all)} hint="Everything in this community" tone="blue" icon={<FileText className="h-5 w-5" />} />
-        <StatTile label="Waiting" value={String(counts.pending ?? 0)} hint="Still need a signature" tone="amber" icon={<Clock className="h-5 w-5" />} />
-        <StatTile label="Signed" value={String(counts.signed ?? 0)} hint="Everyone has signed" tone="green" icon={<CheckCircle2 className="h-5 w-5" />} />
+        ))}
       </div>
       {creating || wizardDraft ? (
         <AgreementWizard
@@ -560,6 +531,7 @@ export function AgreementsPanel({
         <AgreementDetailView
           detail={detail}
           recipientQuery={recipientQuery}
+          scopedQuery={unit || person}
           onRecipientQuery={setRecipientQuery}
           onClose={() => setDetail(null)}
           onViewPdf={(url, title) => setPdfViewer({ url, title })}
@@ -570,49 +542,55 @@ export function AgreementsPanel({
         />
       ) : null}
 
-      <DataTable
-        title="Agreements"
-        search=""
-        onSearch={() => undefined}
-        searchSlot={
-          <p className="hidden text-[12px] text-slate-500 sm:block">
-            {filtersActive ? "Filtered list" : "Use the search panel above to narrow by agreement, resident, or unit"}
-          </p>
-        }
-        beforeSearch={
-          <div className="w-52 shrink-0">
-            <ThemedSelect
-              value={category}
-              placeholder="All categories"
-              options={[
-                { value: "all", label: "All categories" },
-                ...DOCUMENT_PRESET_CATEGORIES.map((name) => ({ value: name, label: name })),
-                { value: DOCUMENT_OTHER_CATEGORY, label: DOCUMENT_OTHER_CATEGORY },
-              ]}
-              onChange={(value) => {
-                setCategory(value);
-                setPage(1);
-              }}
+      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-4">
+          <h3 className="text-lg font-semibold text-[#0A2A43]">Agreements</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="relative">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                value={personInput}
+                onChange={(event) => setPersonInput(event.target.value)}
+                placeholder="Search by resident, email, or unit"
+                aria-label="Search by resident, email, or unit"
+                autoComplete="off"
+                spellCheck={false}
+                className="h-10 w-72 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-sm outline-none focus:border-[#1B4F8A] focus:ring-2 focus:ring-[#E8F0F7]"
+              />
+            </label>
+            <input
+              value={unitInput}
+              onChange={(event) => setUnitInput(event.target.value)}
+              placeholder="Unit"
+              aria-label="Unit number"
+              className="h-10 w-28 rounded-xl border border-slate-200 px-3 text-sm outline-none focus:border-[#1B4F8A]"
             />
+            <div className="w-44">
+              <ThemedSelect
+                value={category}
+                placeholder="All categories"
+                options={[
+                  { value: "all", label: "All categories" },
+                  ...DOCUMENT_PRESET_CATEGORIES.map((name) => ({ value: name, label: name })),
+                  { value: DOCUMENT_OTHER_CATEGORY, label: DOCUMENT_OTHER_CATEGORY },
+                ]}
+                onChange={(value) => {
+                  setCategory(value);
+                  setPage(1);
+                }}
+              />
+            </div>
+            {filtersActive ? (
+              <button type="button" onClick={clearRecipientSearch} className="text-xs font-semibold text-[#1B4F8A]">Clear</button>
+            ) : null}
           </div>
-        }
-        loading={loading}
-        searching={isSearchPending}
-        filters={filters}
-        activeFilter={status}
-        onFilter={(key) => {
-          setStatus(key);
-          setPage(1);
-        }}
-        isEmpty={!loading && rows.length === 0}
-        empty={search || person || unit || category !== "all" ? "No agreements match your filters." : "No agreements yet."}
-      >
+        </div>
         <div className="overflow-x-auto">
           <table className="min-w-full text-left text-sm">
-            <thead className="border-b border-slate-100 text-[11px] uppercase tracking-wide text-slate-400">
+            <thead className="border-y border-slate-100 text-[11px] uppercase tracking-wide text-slate-400">
               <tr>
                 <th className="px-4 py-3 font-semibold">Agreement</th>
-                <th className="px-4 py-3 font-semibold">Audience / Units</th>
+                <th className="px-4 py-3 font-semibold">Category</th>
                 <th className="px-4 py-3 font-semibold">Signatures</th>
                 <th className="px-4 py-3 font-semibold">Due</th>
                 <th className="px-4 py-3 font-semibold">Status</th>
@@ -620,16 +598,25 @@ export function AgreementsPanel({
               </tr>
             </thead>
             <tbody>
+              {!loading && rows.length === 0 ? (
+                <tr>
+                  <td colSpan={6} className="px-4 py-16 text-center text-sm text-slate-500">
+                    {meta.notice ?? (filtersActive || category !== "all" ? "No agreements match your search." : "No agreements yet.")}
+                  </td>
+                </tr>
+              ) : null}
               {rows.map((row) => {
                 const recipients = row.stats?.recipients ?? 0;
                 const signed = row.stats?.signed ?? 0;
                 const progress = recipients > 0 ? Math.min(100, Math.round((signed / recipients) * 100)) : 0;
                 const badge = agreementListBadge(row);
+                const selected = detail?.id === row.id;
                 return (
-                <tr key={row.id} className="cursor-pointer border-b border-slate-50 hover:bg-slate-50" onClick={() => void openDetail(row.id)}>
+                <tr key={row.id} className={`cursor-pointer border-b border-slate-50 ${selected ? "bg-[#F3F8FF]" : "hover:bg-slate-50"}`} onClick={() => void openDetail(row.id)}>
                   <td className="px-4 py-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E8F0F7] text-[#1B4F8A] ring-1 ring-[#D3E2F0]" aria-hidden>
+                      <span className={`w-1 self-stretch rounded-full ${selected ? "bg-[#1B4F8A]" : "bg-transparent"}`} />
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#E8F0F7] text-[#1B4F8A]" aria-hidden>
                         <PenLine className="h-4 w-4" strokeWidth={2.25} />
                       </span>
                       <div className="min-w-0">
@@ -638,23 +625,23 @@ export function AgreementsPanel({
                       </div>
                     </div>
                   </td>
-                  <td className="max-w-[14rem] px-4 py-3 text-slate-600">
-                    <p className="text-sm font-medium text-slate-700">{row.audience_label || "—"}</p>
+                  <td className="px-4 py-3 text-slate-600">
+                    <span className="inline-flex items-center gap-1.5"><FileText className="h-3.5 w-3.5 text-slate-400" />{row.category || "—"}</span>
                   </td>
                   <td className="px-4 py-3">
                     <p className="text-sm text-slate-700">{recipients === 0 ? "Not assigned" : `${signed} of ${recipients} signed`}</p>
                     {recipients > 0 ? (
-                      <div className="mt-1.5 h-1.5 w-24 overflow-hidden rounded-full bg-slate-100">
-                        <div className="h-full rounded-full bg-[#0F766E]" style={{ width: `${progress}%` }} />
+                      <div className="mt-1.5 h-1.5 w-28 overflow-hidden rounded-full bg-slate-100">
+                        <div className="h-full rounded-full bg-[#14B8A6]" style={{ width: `${progress}%` }} />
                       </div>
                     ) : null}
                   </td>
                   <td className="px-4 py-3 text-slate-600">{formatWhen(row.due_at)}</td>
                   <td className="px-4 py-3">
-                    <AdminBadge tone={badge.tone}>
-                      {badge.label === "Signed" ? <CheckCircle2 className="mr-1 h-3 w-3" strokeWidth={2.25} aria-hidden /> : badge.label === "Waiting" || badge.label === "Overdue" ? <Clock className="mr-1 h-3 w-3" strokeWidth={2.25} aria-hidden /> : <PenLine className="mr-1 h-3 w-3" strokeWidth={2.25} aria-hidden />}
+                    <span className={`inline-flex items-center gap-1 text-sm font-medium ${badge.tone === "amber" ? "text-[#D97706]" : badge.tone === "green" ? "text-[#0F766E]" : "text-slate-500"}`}>
+                      <Clock className="h-3.5 w-3.5" />
                       {badge.label}
-                    </AdminBadge>
+                    </span>
                   </td>
                   <td className="whitespace-nowrap px-4 py-3 text-right" onClick={(event) => event.stopPropagation()}>
                     <AdminActionsMenu actions={rowActions(row)} />
@@ -665,7 +652,7 @@ export function AgreementsPanel({
             </tbody>
           </table>
         </div>
-      </DataTable>
+      </section>
       <DtPagination showing={rows.length} total={meta.total} page={meta.current_page} lastPage={meta.last_page} pageSize={20} onPageChange={setPage} />
     </div>
   );
@@ -1491,6 +1478,7 @@ function AgreementWizard({ draft = null, intent = "create", onClose, onPublished
 function AgreementDetailView({
   detail,
   recipientQuery,
+  scopedQuery,
   onRecipientQuery,
   onClose,
   onChange,
@@ -1498,12 +1486,15 @@ function AgreementDetailView({
 }: {
   detail: AgreementDetail;
   recipientQuery: string;
+  scopedQuery: string;
   onRecipientQuery: (value: string) => void;
   onClose: () => void;
   onChange: () => Promise<void>;
   onViewPdf: (url: string, title: string) => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const [showEveryone, setShowEveryone] = useState(false);
+  const [recipientPage, setRecipientPage] = useState(1);
   const [signatureFilter, setSignatureFilter] = useState<"all" | "signed" | "pending" | "overdue" | "expired" | "declined">("all");
   const stats = detail.stats;
   const signedCount = detail.recipients.filter((row) => row.display_status === "signed").length;
@@ -1511,20 +1502,27 @@ function AgreementDetailView({
   const overdueCount = detail.recipients.filter((row) => row.display_status === "overdue").length;
   const expiredCount = detail.recipients.filter((row) => row.display_status === "expired").length;
   const declinedCount = detail.recipients.filter((row) => row.display_status === "declined").length;
-  const recipients = detail.recipients.filter((row) => {
+  const activeQuery = (showEveryone ? recipientQuery : recipientQuery || scopedQuery).trim();
+  const query = activeQuery.toLowerCase();
+  const queryMatches = detail.recipients.filter((row) => recipientMatchesQuery(row, query));
+  const recipients = queryMatches.filter((row) => {
     if (signatureFilter === "signed" && row.display_status !== "signed") return false;
     if (signatureFilter === "pending" && row.display_status !== "pending" && row.display_status !== "viewed") return false;
     if (signatureFilter === "overdue" && row.display_status !== "overdue") return false;
     if (signatureFilter === "expired" && row.display_status !== "expired") return false;
     if (signatureFilter === "declined" && row.display_status !== "declined") return false;
-    const query = recipientQuery.trim().toLowerCase();
-    if (!query) return true;
-    return row.resident_name.toLowerCase().includes(query) || (row.unit_label ?? "").toLowerCase().includes(query);
+    return true;
   });
+  const hiddenByStatus = queryMatches.length - recipients.length;
+  const recipientPageSize = 5;
+  const recipientPages = Math.max(1, Math.ceil(recipients.length / recipientPageSize));
+  const visibleRecipients = recipients.slice((recipientPage - 1) * recipientPageSize, recipientPage * recipientPageSize);
 
   useEffect(() => {
     setSignatureFilter("all");
-  }, [detail.id]);
+    setShowEveryone(false);
+    setRecipientPage(1);
+  }, [detail.id, scopedQuery]);
 
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -1539,23 +1537,55 @@ function AgreementDetailView({
     }
   };
 
+  const recipientTotal = stats?.recipients ?? detail.recipients.length;
+  const signedTotal = stats?.signed ?? signedCount;
+  const progress = recipientTotal > 0 ? Math.round((signedTotal / recipientTotal) * 100) : 0;
+
   return (
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
-            <p className="text-[11px] font-semibold uppercase tracking-widest text-[#1B4F8A]">Signature Tracking</p>
-            <div className="mt-1 flex items-center gap-2">
-            <h3 className="text-lg font-bold text-slate-900">{detail.title}</h3>
-            {agreementStatusLabel(detail.publication_status) ? (
-              <AdminBadge tone={STATUS_TONE[detail.publication_status] ?? "slate"}>{agreementStatusLabel(detail.publication_status)}</AdminBadge>
-            ) : null}
-            {(stats?.expired ?? 0) > 0 ? <AdminBadge tone="red">Expired</AdminBadge> : (stats?.overdue ?? 0) > 0 ? <AdminBadge tone="amber">Overdue</AdminBadge> : null}
-          </div>
-          <p className="mt-1 text-sm text-slate-500">Version {detail.version} · {detail.created_by_name ?? "Admin"}{detail.published_at ? ` · Published ${formatWhen(detail.published_at)}` : ""}</p>
+      <div className="grid gap-5 lg:grid-cols-[16rem_1fr]">
+        <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-[#123A63] via-[#0B2545] to-[#0F766E] p-5 text-white shadow-[0_16px_40px_-24px_rgba(11,37,69,0.8)]">
+          <div className="pointer-events-none absolute -right-6 -top-8 h-28 w-28 rounded-full bg-white/10" />
+          <span className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full bg-white text-[#0B2545] shadow">
+            <PenLine className="h-4 w-4" />
+          </span>
+          <p className="mt-10 text-xl font-semibold leading-tight">{detail.title}</p>
+          <p className="mt-2 text-sm text-white/70">Version {detail.version}</p>
+          <p className="mt-6 text-sm text-white/85">Due {formatWhen(detail.due_at)}</p>
         </div>
-        <button type="button" className="text-sm font-semibold text-slate-500" onClick={onClose}>Close</button>
+        <div>
+          <div className="flex items-start justify-between gap-3">
+            <h3 className="text-xl font-semibold text-[#0A2A43]">Signature tracking</h3>
+            <button type="button" className="text-sm font-semibold text-slate-500" onClick={onClose}>Close</button>
+          </div>
+          <div className="mt-4 flex flex-wrap items-center gap-6">
+            <div className="relative h-32 w-32">
+              <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
+                <circle cx="60" cy="60" r="46" stroke="#E8EEF2" strokeWidth="12" fill="none" />
+                <circle
+                  cx="60"
+                  cy="60"
+                  r="46"
+                  stroke="#14B8A6"
+                  strokeWidth="12"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeDasharray={2 * Math.PI * 46}
+                  strokeDashoffset={(2 * Math.PI * 46) * (1 - progress / 100)}
+                  className="transition-all duration-700"
+                />
+              </svg>
+              <div className="absolute inset-0 grid place-items-center text-2xl font-semibold text-[#0A2A43]">{progress}%</div>
+            </div>
+            <div className="space-y-2 text-sm text-slate-600">
+              <p className="flex items-center gap-2"><CheckCircle2 className="h-4 w-4 text-[#14B8A6]" /> {signedTotal} signed</p>
+              <p className="flex items-center gap-2"><Clock className="h-4 w-4 text-[#D97706]" /> {(stats?.pending ?? pendingCount)} pending</p>
+              <p className="flex items-center gap-2"><Users className="h-4 w-4 text-slate-400" /> {recipientTotal} recipients</p>
+            </div>
+          </div>
+        </div>
       </div>
-      <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
+      <div className="mt-5 hidden">
         {[
           ["Recipients", stats?.recipients ?? 0],
           ["Signed", stats?.signed ?? 0],
@@ -1592,10 +1622,50 @@ function AgreementDetailView({
             </button>
           ))}
         </div>
-        <input value={recipientQuery} onChange={(e) => onRecipientQuery(e.target.value)} placeholder="Search recipients" className="mb-2 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
-        <div className="overflow-x-auto">
+        <div className="mb-2 flex flex-wrap items-center gap-2">
+          <label className="relative min-w-[16rem] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" strokeWidth={2.25} />
+            <input
+              value={activeQuery}
+              onChange={(e) => {
+                setShowEveryone(false);
+                onRecipientQuery(e.target.value);
+              }}
+              placeholder="Name, email, or unit"
+              aria-label="Search recipients"
+              autoComplete="off"
+              spellCheck={false}
+              className="h-10 w-full rounded-xl border border-slate-200 bg-[#F8FBFC] pl-9 pr-3 text-sm outline-none focus:border-[#1B4F8A] focus:bg-white focus:ring-2 focus:ring-[#E8F0F7]"
+            />
+          </label>
+          <p className="text-xs text-slate-500">
+            Showing {recipients.length} of {detail.recipients.length}
+          </p>
+          {query ? (
+            <button
+              type="button"
+              className="text-xs font-semibold text-[#1B4F8A]"
+              onClick={() => {
+                setShowEveryone(true);
+                onRecipientQuery("");
+              }}
+            >
+              Show all {detail.recipients.length}
+            </button>
+          ) : null}
+        </div>
+        {hiddenByStatus > 0 ? (
+          <button
+            type="button"
+            className="mb-2 text-xs font-medium text-[#1B4F8A]"
+            onClick={() => setSignatureFilter("all")}
+          >
+            {hiddenByStatus} more {hiddenByStatus === 1 ? "match is" : "matches are"} hidden by this status. Show all matches.
+          </button>
+        ) : null}
+        <div className="max-h-[28rem] overflow-auto rounded-xl border border-slate-100">
           <table className="min-w-full text-left text-sm">
-            <thead className="text-[11px] uppercase tracking-wide text-slate-400">
+            <thead className="sticky top-0 bg-white text-[11px] uppercase tracking-wide text-slate-400">
               <tr>
                 <th className="py-2 pr-3">Resident</th>
                 <th className="py-2 pr-3">Unit</th>
@@ -1609,12 +1679,17 @@ function AgreementDetailView({
             <tbody>
               {recipients.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-6 text-center text-sm text-slate-400">No residents in this filter.</td>
+                  <td colSpan={7} className="py-6 text-center text-sm text-slate-400">
+                    {query ? `No recipient matches “${recipientQuery.trim()}”.` : "No residents in this filter."}
+                  </td>
                 </tr>
               ) : null}
-              {recipients.map((row) => (
-                <tr key={row.id} className="border-t border-slate-50">
-                  <td className="py-2 pr-3 font-medium text-slate-800">{row.resident_name}</td>
+              {visibleRecipients.map((row) => (
+                <tr key={row.id} className={`border-t border-slate-50 ${query && recipientMatchesQuery(row, query) ? "bg-[#F4FBFD]" : ""}`}>
+                  <td className="py-2 pr-3">
+                    <p className="font-medium text-slate-800">{row.resident_name}</p>
+                    {row.resident_email ? <p className="text-xs text-slate-400">{row.resident_email}</p> : null}
+                  </td>
                   <td className="py-2 pr-3">{row.unit_label ?? "—"}</td>
                   <td className="py-2 pr-3">{row.delivery_status}</td>
                   <td className="py-2 pr-3">{formatWhen(row.viewed_at)}</td>
@@ -1632,6 +1707,14 @@ function AgreementDetailView({
               ))}
             </tbody>
           </table>
+        </div>
+        <div className="mt-3 flex items-center justify-between text-xs text-slate-500">
+          <p>Showing {recipients.length === 0 ? 0 : (recipientPage - 1) * recipientPageSize + 1} to {Math.min(recipientPage * recipientPageSize, recipients.length)} of {recipients.length}</p>
+          <div className="flex gap-1">
+            {Array.from({ length: recipientPages }, (_, index) => index + 1).map((pageNumber) => (
+              <button key={pageNumber} type="button" onClick={() => setRecipientPage(pageNumber)} className={`h-8 min-w-8 rounded-lg border px-2 font-semibold ${pageNumber === recipientPage ? "border-[#0F766E] bg-[#0F766E] text-white" : "border-slate-200 bg-white"}`}>{pageNumber}</button>
+            ))}
+          </div>
         </div>
       </div>
     </section>

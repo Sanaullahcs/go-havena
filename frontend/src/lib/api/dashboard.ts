@@ -91,6 +91,12 @@ export interface AdminDashboardReportTypePoint {
   count: number;
 }
 
+export interface AdminDashboardEngagementCell {
+  day: string;
+  band: string;
+  count: number;
+}
+
 export interface AdminDashboardReportsTrendPoint {
   date: string;
   filed: number;
@@ -124,6 +130,8 @@ export interface AdminDashboardData {
   member_growth: AdminDashboardMemberGrowthPoint[];
   member_status: AdminDashboardStatusPoint[];
   reports_by_type: AdminDashboardReportTypePoint[];
+  request_mix: AdminDashboardReportTypePoint[];
+  engagement: AdminDashboardEngagementCell[];
   reports_trend: AdminDashboardReportsTrendPoint[];
   top_communities_by_members: AdminDashboardTopCommunityPoint[];
   recent_activity: AdminDashboardActivityLog[];
@@ -131,8 +139,10 @@ export interface AdminDashboardData {
   generated_at: string;
 }
 
+const DASHBOARD_STATS_TIMEOUT_MS = 60_000;
+
 export async function fetchAdminStats(params?: { community_id?: number }) {
-  const res = await api.get("/v1/admin/dashboard/stats", { params });
+  const res = await api.get("/v1/admin/dashboard/stats", { params, timeout: DASHBOARD_STATS_TIMEOUT_MS });
   const data = res.data.data as AdminDashboardData;
 
   return {
@@ -144,6 +154,8 @@ export async function fetchAdminStats(params?: { community_id?: number }) {
     member_growth: data.member_growth ?? [],
     member_status: data.member_status ?? [],
     reports_by_type: data.reports_by_type ?? [],
+    request_mix: data.request_mix ?? [],
+    engagement: data.engagement ?? [],
     reports_trend: data.reports_trend ?? [],
   };
 }

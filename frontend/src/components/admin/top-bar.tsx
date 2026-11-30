@@ -115,7 +115,7 @@ export function AdminTopBar({
                   name={displayName}
                   src={avatarUrl}
                   size={32}
-                  className="shadow-sm ring-2 ring-white"
+                  className="ring-2 ring-white"
                   color={NL.brandPrimaryDeep}
                 />
               </button>
@@ -137,7 +137,7 @@ export function AdminTopBar({
                       name={displayName}
                       src={avatarUrl}
                       size={36}
-                      className="shadow-sm ring-2 ring-white"
+                      className="ring-2 ring-white"
                       color={NL.brandPrimaryDeep}
                     />
                     <div className="min-w-0">

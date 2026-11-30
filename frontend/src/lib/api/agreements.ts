@@ -40,6 +40,7 @@ export type AgreementRecipient = {
   id: number;
   user_id: number;
   resident_name: string;
+  resident_email?: string | null;
   unit_label: string | null;
   delivery_status: string;
   viewed_at: string | null;
@@ -101,7 +102,7 @@ export async function fetchAgreements(params?: {
   due_from?: string;
   due_to?: string;
   page?: number;
-}): Promise<{ data: AgreementSummary[]; meta: { current_page: number; last_page: number; total: number; counts: AgreementCounts; timezone?: string } }> {
+}): Promise<{ data: AgreementSummary[]; meta: { current_page: number; last_page: number; total: number; counts: AgreementCounts; overview?: AgreementCounts; notice?: string | null; timezone?: string } }> {
   const p = new URLSearchParams();
   if (params?.status && params.status !== "all") p.set("status", params.status);
   if (params?.category && params.category !== "all") p.set("category", params.category);

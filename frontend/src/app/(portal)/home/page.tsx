@@ -1,8 +1,10 @@
 "use client";
 
+import { useMemo } from "react";
 import Link from "next/link";
 import { getUser } from "@/lib/auth/session";
 import { formatAccountDisplayName } from "@/lib/user/email-display";
+import { DashboardHeroArt } from "@/components/shared/dashboard-hero-art";
 import { ResidentEngagementChart, ResidentWellnessChart } from "@/components/shared/charts";
 import { anyResidentFeatureEnabled, isResidentFeatureEnabled } from "@/lib/resident-features";
 
@@ -31,6 +33,16 @@ const STATS = [
 export default function ResidentHomePage() {
   const user = getUser();
   const name = formatAccountDisplayName(user, "Neighbor");
+  const todayLabel = useMemo(
+    () =>
+      new Date().toLocaleDateString("en-US", {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      }),
+    [],
+  );
   const features = user?.resident_features;
   const showNotices = anyResidentFeatureEnabled(features, ["notices", "events", "alerts"]);
   const recentNotices = RECENT_NOTICES.filter((item) => {
@@ -64,25 +76,25 @@ export default function ResidentHomePage() {
   return (
     <div className="space-y-6">
       {/* Welcome */}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="h-1.5 w-full" style={{ background: "#1B4F8A" }} />
-        <div className="flex flex-wrap items-center justify-between gap-4 px-6 py-5">
-          <div>
-            <p className="nl-eyebrow" style={{ color: "#059669" }}>Resident Portal</p>
-            <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">
-              Welcome back, {name} 👋
+      <div className="relative overflow-hidden rounded-[1.35rem] border border-[#D7F3EE] bg-gradient-to-r from-[#F0FDFA] via-white to-[#EFF6FF] pr-[min(48vw,11rem)] shadow-none sm:pr-[min(40vw,17rem)]">
+        <DashboardHeroArt tone="resident" size="tall" bleedTop fit="hero" className="!bottom-3 lg:right-2 sm:!bottom-4" />
+        <div className="h-1 w-full bg-gradient-to-r from-[#059669] via-[#14B8A6] to-[#1B4F8A]/70" />
+        <div className="relative z-10 flex flex-wrap items-end justify-between gap-4 px-5 py-5 sm:px-6">
+          <div className="min-w-0 max-w-lg">
+            <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#059669]">Resident portal</p>
+            <h2 className="mt-1 text-[1.65rem] font-semibold leading-tight tracking-tight text-[#0A2A43] sm:text-[1.85rem]">
+              Welcome back, {name}
             </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Sunflower Heights Estate · Monday, June 22, 2026
-            </p>
-          </div>
-          <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-full bg-emerald-100 text-lg font-bold text-emerald-700">
-              {name[0]?.toUpperCase()}
-            </div>
-            <div>
-              <p className="text-[13px] font-semibold text-slate-900">{name}</p>
-              {showPoints ? <p className="text-[12px] text-emerald-600">482 community points</p> : null}
+            <p className="mt-2 text-sm text-[#5B7385]">{todayLabel}</p>
+            <div className="mt-3 inline-flex items-center gap-2 rounded-full border border-[#D7F3EE] bg-white/85 px-3 py-1">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#D1FAF5] text-xs font-bold text-[#0F766E]">
+                {name[0]?.toUpperCase()}
+              </span>
+              {showPoints ? (
+                <p className="text-[12px] font-medium text-[#0F766E]">482 community points</p>
+              ) : (
+                <p className="text-[12px] font-medium text-slate-500">Your home at a glance</p>
+              )}
             </div>
           </div>
         </div>

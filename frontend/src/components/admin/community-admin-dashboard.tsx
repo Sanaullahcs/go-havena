@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import NoticeFormModal from "@/components/admin/notice-form-modal";
@@ -66,12 +67,55 @@ import {
   rejectUnitRegistrationPackage,
 } from "@/lib/api/property-services";
 import { apiError } from "@/lib/api/client";
-import { PageError, PageLoader } from "@/components/shared/page-states";
+import { PageError } from "@/components/shared/page-states";
 import { toastError, toastSuccess } from "@/lib/alert";
 import { getAdminCache, setAdminCache } from "@/lib/admin/navigation-cache";
 import { getManagedCommunityId, getUser, SESSION_PATCHED_EVENT } from "@/lib/auth/session";
 import { FEATURES_UPDATED_EVENT } from "@/components/auth/feature-settings-sync";
 import { adminFeatureForPath, isResidentFeatureEnabled } from "@/lib/resident-features";
+import { DashboardHeroArt } from "@/components/shared/dashboard-hero-art";
+
+const CommunityDashboardStudio = dynamic(
+  () =>
+    import("@/components/admin/dashboard/community-dashboard-studio").then((module) => ({
+      default: module.CommunityDashboardStudio,
+    })),
+  {
+    ssr: false,
+    loading: () => <DashboardStudioChartsSkeleton />,
+  },
+);
+
+function DashboardStudioChartsSkeleton() {
+  return (
+  <fieldset className="grid animate-pulse gap-3 lg:grid-cols-2" disabled aria-busy="true" aria-label="Loading charts">
+      <div className="h-52 rounded-2xl border border-[#E3EDF5] bg-white lg:col-span-1" />
+      <div className="h-52 rounded-2xl border border-[#E3EDF5] bg-white" />
+      <div className="h-48 rounded-2xl border border-[#E3EDF5] bg-white lg:col-span-2" />
+    </fieldset>
+  );
+}
+
+function CommunityDashboardFirstLoad({ adminName }: { adminName: string }) {
+  return (
+    <div className="space-y-4">
+      <section className="relative overflow-hidden rounded-[1.7rem] border border-[#D7F3EE] bg-gradient-to-r from-[#E7FBFA] via-[#F7FFFE] to-[#EAF4FF] pr-[min(48vw,11rem)] shadow-none sm:pr-[min(40vw,18rem)]">
+        <DashboardHeroArt tone="community" size="tall" bleedTop fit="hero" />
+        <div className="relative z-10 px-6 py-5">
+          <p className="text-sm text-slate-500">Good to see you, {adminName}</p>
+          <div className="mt-3 h-9 w-56 max-w-full animate-pulse rounded-lg bg-white/70" />
+          <p className="mt-4 text-[12px] text-[#5B7385]">Pulling live stats for your community…</p>
+        </div>
+      </section>
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        {Array.from({ length: 4 }).map((_, index) => (
+          <div key={index} className="h-[5.5rem] animate-pulse rounded-2xl border border-[#E3EDF5] bg-white" />
+        ))}
+      </div>
+      <DashboardStudioChartsSkeleton />
+    </div>
+  );
+}
 
 function communityFeatureVisible(href?: string) {
   if (!href) return true;
@@ -216,14 +260,19 @@ export default function CommunityAdminDashboard() {
     else setRefreshing(true);
     setError(null);
     try {
-      const [result, complaints] = await Promise.all([
-        fetchAdminStats(),
-        fetchAdminComplaints({ page: 1 }).catch(() => null),
-      ]);
+      const result = await fetchAdminStats();
       if (requestId !== loadRequest.current) return;
       setData(result);
       setAdminCache(communityStatsCacheKey(scopeId), result);
-      setOpenComplaints(complaints ? openComplaintCount(complaints.meta.counts) : null);
+
+      void fetchAdminComplaints({ page: 1 })
+        .then((complaints) => {
+          if (requestId !== loadRequest.current) return;
+          setOpenComplaints(openComplaintCount(complaints.meta.counts));
+        })
+        .catch(() => {
+          if (requestId === loadRequest.current) setOpenComplaints(null);
+        });
     } catch (err) {
       if (requestId !== loadRequest.current) return;
       const message = apiError(err);
@@ -542,7 +591,9 @@ export default function CommunityAdminDashboard() {
     [featureRevision],
   );
 
-  if (loading && !data) return <PageLoader text="Loading community dashboard…" variant="community" />;
+  if (loading && !data) {
+    return <CommunityDashboardFirstLoad adminName={getUser()?.name?.split(" ")[0] || "Community Admin"} />;
+  }
   if ((error && !data) || !data) {
     return <PageError message={error ?? "Unable to load dashboard."} onRetry={() => load()} />;
   }
@@ -685,26 +736,12 @@ export default function CommunityAdminDashboard() {
   ].filter((link) => !(link.href === "/admin/billing" && getUser()?.access?.billing_exempt))
     .filter((link) => communityFeatureVisible(link.href));
 
+  const adminName = getUser()?.name?.split(" ")[0] || "Community Admin";
+
   return (
     <div className="space-y-4">
-      <DashboardHero
-        eyebrow="Community Admin"
-        title={data.scope.label}
-        description="Manage residents, content, listings, and announcements for your community — all in one place."
-        variant="community"
-        compact
-        generatedAt={generatedLabel}
-        refreshing={refreshing}
-        onRefresh={() => load(true)}
-        badges={
-          <>
-            <LiveBadge />
-          </>
-        }
-        composeActions={<ComposeRail actions={quickActions} />}
-      />
+      <CommunityDashboardStudio data={data} adminName={adminName} />
 
-      <div className="space-y-4">
       {error ? (
         <div className="flex flex-col gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800 sm:flex-row sm:items-center sm:justify-between">
           <p>{error}</p>
@@ -718,63 +755,6 @@ export default function CommunityAdminDashboard() {
         </div>
       ) : null}
 
-      <MetricSection
-        title="Community Overview"
-        description="Membership and requests for this community."
-        cards={overviewCards}
-      />
-      <MetricSection
-        title="Community Engagement"
-        description="Posts, notices, events, and amenity requests."
-        cards={engagementCards}
-      />
-
-      <div className="grid items-stretch gap-3 lg:grid-cols-3">
-        <DashboardPanel className="h-full lg:col-span-2" title="Member Growth" description="New memberships by month" icon={TrendingUp} tone="violet" tall>
-          <DashboardMembersBarChart data={data.member_growth} />
-        </DashboardPanel>
-        <DashboardPanel className="h-full" title="Membership Status" description="Current member breakdown" icon={Users} tone="green" tall>
-          <DashboardMembersPieChart data={data.member_status} />
-        </DashboardPanel>
-      </div>
-
-      <div className="grid gap-3 lg:grid-cols-3 lg:items-stretch">
-        <DashboardPanel
-          className="h-full lg:col-span-2"
-          title="Community Activity"
-          description="Actions in this community over the last 7 days"
-          icon={Activity}
-          tone="blue"
-          tall
-        >
-          <DashboardActivityChart data={data.activity_chart} />
-        </DashboardPanel>
-        <DashboardPanel
-          className="h-full"
-          title="Manage Sections"
-          description="Jump to full management pages"
-          icon={ClipboardList}
-          tone="slate"
-          tall
-        >
-          <div className="nl-dashboard-activity-scroll max-h-[21rem] overflow-y-auto pr-1">
-            <div className="space-y-2">
-              {manageLinks.map((link) => (
-                <ManageLinkCard
-                  key={link.href}
-                  label={link.label}
-                  description={link.desc}
-                  href={link.href}
-                  badge={link.badge}
-                  tone={link.tone}
-                  icon={link.icon}
-                />
-              ))}
-            </div>
-          </div>
-        </DashboardPanel>
-      </div>
-
       <ReviewQueueSection
         items={pending_actions}
         relTime={relTime}
@@ -783,7 +763,6 @@ export default function CommunityAdminDashboard() {
         onApprove={(action) => handleAction(action, "approve")}
         onReject={(action) => handleAction(action, "reject")}
       />
-      </div>
 
       <MemberInviteModal
         open={inviteOpen}

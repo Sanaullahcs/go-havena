@@ -13,6 +13,7 @@ use App\Support\MediaUrl;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class AgreementController extends Controller
@@ -44,6 +45,10 @@ class AgreementController extends Controller
             ->where('community_id', $communityId)
             ->where('kind', 'agreement')
             ->whereNull('deleted_at');
+
+        $overviewQuery = clone $query;
+        $this->applyAgreementCategory($overviewQuery, $request);
+        $overview = $this->agreementCounts($overviewQuery);
 
         $this->applyAgreementSearch($query, $request);
         $this->applyAgreementCategory($query, $request);
@@ -83,6 +88,10 @@ class AgreementController extends Controller
                 'per_page' => $page->perPage(),
                 'total' => $page->total(),
                 'counts' => $counts,
+                'overview' => $overview,
+                'notice' => $page->total() === 0
+                    ? $this->agreementSearchNotice($request, $communityId)
+                    : null,
                 'timezone' => NoticeSchedule::communityTimezone($communityId),
             ],
         ]);
@@ -106,6 +115,8 @@ class AgreementController extends Controller
             $like = '%'.$resident.'%';
             $query->where(function ($inner) use ($like) {
                 $this->whereAgreementMatchesResident($inner, $like, false);
+                // A unit number typed in the name field still finds that resident's agreements.
+                $this->whereAgreementMatchesUnit($inner, $like, true);
             });
         }
         $unit = trim((string) $request->input('unit', ''));
@@ -132,10 +143,75 @@ class AgreementController extends Controller
             $sub->selectRaw('1')
                 ->from('community_document_assignments as a')
                 ->join('users as u', 'u.id', '=', 'a.user_id')
+                ->leftJoin('profiles as p', 'p.user_id', '=', 'u.id')
                 ->whereColumn('a.document_id', 'community_documents.id')
                 ->where(function ($match) use ($like) {
                     $match->where('u.name', 'like', $like)
-                        ->orWhere('u.email', 'like', $like);
+                        ->orWhere('u.email', 'like', $like)
+                        ->orWhere('p.display_name', 'like', $like);
+                    if (Schema::hasColumn('profiles', 'first_name')) {
+                        $match->orWhere('p.first_name', 'like', $like)
+                            ->orWhere('p.last_name', 'like', $like)
+                            ->orWhereRaw("CONCAT_WS(' ', p.first_name, p.last_name) LIKE ?", [$like]);
+                    }
+                });
+        };
+        if ($asOr) {
+            $query->orWhereExists($constraint);
+
+            return;
+        }
+        $query->whereExists($constraint);
+    }
+
+    /**
+     * Unit numbers usually live on the resident (unit_residents or profile), not on the agreement row.
+     *
+     * @param  \Illuminate\Database\Query\Builder  $query
+     */
+    private function whereAgreementMatchesUnit($query, string $like, bool $asOr): void
+    {
+        $compact = '%'.preg_replace('/[^a-z0-9]/i', '', $like).'%';
+        $constraint = function ($sub) use ($like, $compact) {
+            $sub->selectRaw('1')
+                ->from('community_document_assignments as a')
+                ->whereColumn('a.document_id', 'community_documents.id')
+                ->where(function ($match) use ($like, $compact) {
+                    $match->where('a.unit_label', 'like', $like);
+                    if ($compact !== '%%') {
+                        $match->orWhereRaw(
+                            "REPLACE(REPLACE(LOWER(COALESCE(a.unit_label, '')), '-', ''), ' ', '') LIKE ?",
+                            [strtolower($compact)],
+                        );
+                    }
+                    $match->orWhereExists(function ($unit) use ($like, $compact) {
+                        $unit->selectRaw('1')
+                            ->from('units as un')
+                            ->whereColumn('un.id', 'a.unit_id')
+                            ->where(function ($number) use ($like, $compact) {
+                                $this->whereUnitNumberLike($number, 'un.unit_number', $like, $compact);
+                            });
+                    });
+                    $match->orWhereExists(function ($live) use ($like, $compact) {
+                        $live->selectRaw('1')
+                            ->from('unit_residents as ur')
+                            ->join('units as un', 'un.id', '=', 'ur.unit_id')
+                            ->whereColumn('ur.user_id', 'a.user_id')
+                            ->whereColumn('ur.community_id', 'community_documents.community_id')
+                            ->where('ur.status', 'active')
+                            ->whereNull('ur.left_at')
+                            ->where(function ($number) use ($like, $compact) {
+                                $this->whereUnitNumberLike($number, 'un.unit_number', $like, $compact);
+                            });
+                    });
+                    $match->orWhereExists(function ($profile) use ($like, $compact) {
+                        $profile->selectRaw('1')
+                            ->from('profiles as p')
+                            ->whereColumn('p.user_id', 'a.user_id')
+                            ->where(function ($number) use ($like, $compact) {
+                                $this->whereUnitNumberLike($number, 'p.unit_number', $like, $compact);
+                            });
+                    });
                 });
         };
         if ($asOr) {
@@ -149,24 +225,99 @@ class AgreementController extends Controller
     /**
      * @param  \Illuminate\Database\Query\Builder  $query
      */
-    private function whereAgreementMatchesUnit($query, string $like, bool $asOr): void
+    private function whereUnitNumberLike($query, string $column, string $like, string $compact): void
     {
-        $constraint = function ($sub) use ($like) {
-            $sub->selectRaw('1')
-                ->from('community_document_assignments as a')
-                ->leftJoin('units as un', 'un.id', '=', 'a.unit_id')
-                ->whereColumn('a.document_id', 'community_documents.id')
-                ->where(function ($match) use ($like) {
-                    $match->where('a.unit_label', 'like', $like)
-                        ->orWhere('un.unit_number', 'like', $like);
-                });
-        };
-        if ($asOr) {
-            $query->orWhereExists($constraint);
-
+        $query->where($column, 'like', $like);
+        if ($compact === '%%') {
             return;
         }
-        $query->whereExists($constraint);
+        $query->orWhereRaw(
+            "REPLACE(REPLACE(LOWER(COALESCE({$column}, '')), '-', ''), ' ', '') LIKE ?",
+            [strtolower($compact)],
+        );
+    }
+
+    private function agreementSearchNotice(Request $request, int $communityId): ?string
+    {
+        $resident = trim((string) $request->input('resident', ''));
+        $unit = trim((string) $request->input('unit', ''));
+        if ($resident === '' && $unit === '') {
+            return null;
+        }
+
+        $unitHit = $this->communityUnitMatch($communityId, $unit !== '' ? $unit : $resident);
+        if ($unitHit) {
+            $who = $unitHit['residents'] !== [] ? implode(', ', $unitHit['residents']) : null;
+            if ($unit !== '' && $resident !== '' && strcasecmp($unit, $unitHit['unit_number']) !== 0) {
+                $other = $this->communityUnitMatch($communityId, $resident);
+
+                return $other
+                    ? "{$unit} is not a unit here. {$other['unit_number']} belongs to ".implode(', ', $other['residents'] ?: ['a resident']).'.'
+                    : "{$unit} is not a unit in this community.";
+            }
+
+            return $who
+                ? "Unit {$unitHit['unit_number']} belongs to {$who}, but no agreement is assigned to them yet."
+                : "Unit {$unitHit['unit_number']} is in this community, but no resident on an agreement is linked to it.";
+        }
+
+        if ($resident !== '' && str_contains($resident, '@')) {
+            return "No agreement is assigned to {$resident}.";
+        }
+        if ($resident !== '') {
+            return "No resident or unit matches “{$resident}” in this community.";
+        }
+
+        return "No unit matches “{$unit}” in this community.";
+    }
+
+    /**
+     * @return array{unit_number: string, residents: list<string>}|null
+     */
+    private function communityUnitMatch(int $communityId, string $term): ?array
+    {
+        $term = trim($term);
+        if ($term === '') {
+            return null;
+        }
+        $like = '%'.$term.'%';
+        $compact = '%'.strtolower((string) preg_replace('/[^a-z0-9]/i', '', $term)).'%';
+        $unit = DB::table('units')
+            ->where('community_id', $communityId)
+            ->where('status', 'active')
+            ->where(function ($query) use ($like, $compact) {
+                $query->where('unit_number', 'like', $like);
+                if ($compact !== '%%') {
+                    $query->orWhereRaw(
+                        "REPLACE(REPLACE(LOWER(unit_number), '-', ''), ' ', '') LIKE ?",
+                        [$compact],
+                    );
+                }
+            })
+            ->orderBy('unit_number')
+            ->first(['id', 'unit_number']);
+        if (! $unit) {
+            return null;
+        }
+
+        $residents = DB::table('unit_residents as ur')
+            ->join('users as u', 'u.id', '=', 'ur.user_id')
+            ->where('ur.unit_id', $unit->id)
+            ->where('ur.community_id', $communityId)
+            ->where('ur.status', 'active')
+            ->whereNull('ur.left_at')
+            ->orderBy('u.name')
+            ->limit(3)
+            ->pluck('u.name')
+            ->filter(static fn ($name) => is_string($name) && trim($name) !== '')
+            ->map(static fn ($name) => trim($name))
+            ->values()
+            ->all();
+
+        return [
+            'unit_number' => (string) $unit->unit_number,
+            'residents' => $residents,
+        ];
     }
 
     private function applyAgreementCategory($query, Request $request): void

@@ -804,14 +804,14 @@ export default function DocumentsPage() {
             Add Document
           </button>
         ) : (
-          <button type="button" onClick={() => openAgreementCreate.current?.()} className="nl-btn-primary shrink-0">
+          <button type="button" onClick={() => openAgreementCreate.current?.()} className="inline-flex h-11 shrink-0 items-center gap-2 rounded-xl bg-[#123A63] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[#0E3054]">
             <PenLine className="h-4 w-4" strokeWidth={2.25} />
-            Create Agreement
+            Create agreement
           </button>
         )}
       </div>
 
-      <div className="flex w-fit gap-1 rounded-xl bg-slate-100 p-1" role="tablist" aria-label="Documents and agreements">
+      <div className="flex gap-6 border-b border-slate-200" role="tablist" aria-label="Documents and agreements">
         {([
           { key: "documents" as const, label: "Documents", icon: FileText },
           { key: "agreements" as const, label: "Agreements", icon: PenLine },
@@ -825,11 +825,9 @@ export default function DocumentsPage() {
               role="tab"
               aria-selected={active}
               onClick={() => showSection(tab.key)}
-              className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-2 text-sm font-semibold transition ${active ? "bg-[#1B4F8A] text-white shadow-sm" : "text-slate-600 hover:bg-white"}`}
+              className={`inline-flex items-center gap-2 border-b-2 px-1 pb-3 text-sm font-semibold ${active ? "border-[#123A63] text-[#123A63]" : "border-transparent text-slate-500 hover:text-slate-800"}`}
             >
-              <span className={`flex h-5 w-5 items-center justify-center rounded-md ${active ? "bg-white/15 text-white" : "bg-white text-[#1B4F8A] shadow-sm"}`}>
-                <Icon className="h-3.5 w-3.5" strokeWidth={2.25} />
-              </span>
+              <Icon className="h-4 w-4" strokeWidth={2.25} />
               {tab.label}
             </button>
           );

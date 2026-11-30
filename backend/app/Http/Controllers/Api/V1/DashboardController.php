@@ -377,6 +377,8 @@ class DashboardController extends Controller
                 'member_growth'           => $memberGrowth,
                 'member_status'           => $memberStatus,
                 'reports_by_type'         => $reportsByType,
+                'request_mix'             => $this->buildRequestMix($communityId),
+                'engagement'              => $this->buildEngagement($communityId),
                 'reports_trend'           => $reportsTrend,
                 'top_communities_by_members' => $topCommunitiesByMembers,
                 'recent_activity'         => $recentActivity,
@@ -592,6 +594,136 @@ class DashboardController extends Controller
         }
 
         return $query;
+    }
+
+    /** @return list<array{type: string, count: int}> */
+    private function buildRequestMix(?int $communityId): array
+    {
+        $counts = [];
+        $add = function (string $bucket, int $count) use (&$counts): void {
+            if ($count <= 0) {
+                return;
+            }
+            $counts[$bucket] = ($counts[$bucket] ?? 0) + $count;
+        };
+
+        if (Schema::hasTable('unit_service_bills') && Schema::hasTable('property_services')) {
+            $rows = DB::table('unit_service_bills as b')
+                ->join('property_services as s', 's.id', '=', 'b.service_id')
+                ->when($communityId, fn ($q) => $q->where('b.community_id', $communityId))
+                ->selectRaw('s.category as category, COUNT(*) as count')
+                ->groupBy('s.category')
+                ->get();
+            foreach ($rows as $row) {
+                $add($this->requestMixBucket((string) $row->category), (int) $row->count);
+            }
+        }
+
+        if (Schema::hasTable('amenity_resident_bills')) {
+            $amenityBills = (int) DB::table('amenity_resident_bills')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId))
+                ->count();
+            $add('Amenities', $amenityBills);
+        }
+
+        if (Schema::hasTable('complaints')) {
+            $rows = DB::table('complaints')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId))
+                ->whereNull('deleted_at')
+                ->selectRaw('category, COUNT(*) as count')
+                ->groupBy('category')
+                ->get();
+            foreach ($rows as $row) {
+                $add($this->requestMixBucket((string) $row->category), (int) $row->count);
+            }
+        }
+
+        if (Schema::hasTable('reports')) {
+            $rows = DB::table('reports')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId))
+                ->whereNull('deleted_at')
+                ->selectRaw('type, COUNT(*) as count')
+                ->groupBy('type')
+                ->get();
+            foreach ($rows as $row) {
+                $add($this->requestMixBucket((string) $row->type), (int) $row->count);
+            }
+        }
+
+        return collect($counts)
+            ->map(fn (int $count, string $type) => ['type' => $type, 'count' => $count])
+            ->sortByDesc('count')
+            ->values()
+            ->all();
+    }
+
+    private function requestMixBucket(string $raw): string
+    {
+        return match (strtolower(trim($raw))) {
+            'house_cleaning', 'cleaning', 'housekeeping' => 'Cleaning',
+            'security', 'security_safety', 'safety', 'parking' => 'Access & security',
+            'amenity', 'amenities', 'common_areas' => 'Amenities',
+            'pest_control', 'building_maintenance', 'plumbing', 'electrical', 'lifts', 'landscaping', 'maintenance', 'water', 'damage' => 'Maintenance',
+            default => 'Others',
+        };
+    }
+
+    /** @return list<array{day: string, band: string, count: int}> */
+    private function buildEngagement(?int $communityId): array
+    {
+        $days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        $bands = ['Morning', 'Afternoon', 'Evening', 'Night'];
+        $grid = [];
+        foreach ($bands as $band) {
+            foreach ($days as $day) {
+                $grid[$band][$day] = 0;
+            }
+        }
+
+        if (Schema::hasTable('activity_logs')) {
+            $rows = DB::table('activity_logs')
+                ->where('created_at', '>=', now()->subDays(120)->startOfDay())
+                ->when($communityId, function ($query) use ($communityId) {
+                    $query->whereIn('user_id', function ($sub) use ($communityId) {
+                        $sub->from('community_memberships')
+                            ->where('community_id', $communityId)
+                            ->select('user_id');
+                    });
+                })
+                ->selectRaw("
+                    CASE WEEKDAY(created_at)
+                        WHEN 0 THEN 'Mon' WHEN 1 THEN 'Tue' WHEN 2 THEN 'Wed' WHEN 3 THEN 'Thu'
+                        WHEN 4 THEN 'Fri' WHEN 5 THEN 'Sat' WHEN 6 THEN 'Sun'
+                    END as day_label,
+                    CASE
+                        WHEN HOUR(created_at) BETWEEN 5 AND 11 THEN 'Morning'
+                        WHEN HOUR(created_at) BETWEEN 12 AND 16 THEN 'Afternoon'
+                        WHEN HOUR(created_at) BETWEEN 17 AND 21 THEN 'Evening'
+                        ELSE 'Night'
+                    END as band_label,
+                    COUNT(*) as aggregate
+                ")
+                ->groupBy('day_label', 'band_label')
+                ->get();
+
+            foreach ($rows as $row) {
+                $day = (string) ($row->day_label ?? '');
+                $band = (string) ($row->band_label ?? '');
+                if ($day === '' || $band === '' || ! isset($grid[$band][$day])) {
+                    continue;
+                }
+                $grid[$band][$day] = (int) $row->aggregate;
+            }
+        }
+
+        $cells = [];
+        foreach ($bands as $band) {
+            foreach ($days as $day) {
+                $cells[] = ['day' => $day, 'band' => $band, 'count' => $grid[$band][$day]];
+            }
+        }
+
+        return $cells;
     }
 
     /** @param  \Illuminate\Support\Collection<string, int|string>  $indexed */
