@@ -275,7 +275,8 @@ export function DataTable<K extends string>({
   const isFetching = Boolean(loading);
   const isSearchingOnly = Boolean(searching) && !isFetching;
   const showProgress = isFetching || isSearchingOnly;
-  const showOverlay = isFetching;
+  // A spinner only covers an empty table. Rows that are already visible stay clickable.
+  const showOverlay = isFetching && isEmpty;
 
   const searchField = searchSlot ?? (
           <div className={stacked ? "relative min-w-0 flex-1" : "relative min-w-0 flex-1 sm:w-auto sm:flex-none"}>

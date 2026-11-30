@@ -377,12 +377,200 @@ class DashboardController extends Controller
                 'member_growth'           => $memberGrowth,
                 'member_status'           => $memberStatus,
                 'reports_by_type'         => $reportsByType,
+                'request_mix'             => $this->buildRequestMix($communityId),
+                'engagement'              => $this->buildEngagement($communityId),
                 'reports_trend'           => $reportsTrend,
                 'top_communities_by_members' => $topCommunitiesByMembers,
                 'recent_activity'         => $recentActivity,
+                'studio'                  => $this->buildStudioExtras($communityId, clone $upcomingEventsQuery),
                 'generated_at'            => now()->toIso8601String(),
             ],
         ]);
+    }
+
+    /**
+     * Extra series for the community dashboard studio: units, amenity usage,
+     * weekly service-request trend, resolution rate, recent requests, upcoming events.
+     *
+     * @return array<string, mixed>
+     */
+    private function buildStudioExtras(?int $communityId, $upcomingEventsQuery): array
+    {
+        $totalUnits = 0;
+        if (Schema::hasTable('units')) {
+            $totalUnits = (int) DB::table('units')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId))
+                ->where('status', 'active')
+                ->count();
+        }
+
+        // Amenity bookings over the last 30 days, plus a 6-week sparkline per amenity.
+        $amenityUsage = [];
+        if (Schema::hasTable('amenities') && Schema::hasTable('bookings')) {
+            $rows = DB::table('bookings')
+                ->join('amenities', 'amenities.id', '=', 'bookings.amenity_id')
+                ->when($communityId, fn ($q) => $q->where('amenities.community_id', $communityId))
+                ->whereNotIn('bookings.status', ['cancelled', 'rejected'])
+                ->where('bookings.created_at', '>=', now()->subWeeks(6)->startOfDay())
+                ->selectRaw(
+                    'amenities.id as amenity_id, LEAST(FLOOR(DATEDIFF(NOW(), bookings.created_at) / 7), 5) as weeks_ago, '
+                    .'SUM(CASE WHEN bookings.created_at >= ? THEN 1 ELSE 0 END) as recent, COUNT(*) as aggregate',
+                    [now()->subDays(30)],
+                )
+                ->groupBy('amenities.id', 'weeks_ago')
+                ->get();
+
+            $byAmenity = [];
+            foreach ($rows as $row) {
+                $id = (int) $row->amenity_id;
+                $byAmenity[$id] ??= ['bookings' => 0, 'weekly' => array_fill(0, 6, 0)];
+                $byAmenity[$id]['bookings'] += (int) $row->recent;
+                $slot = 5 - min(5, max(0, (int) $row->weeks_ago));
+                $byAmenity[$id]['weekly'][$slot] += (int) $row->aggregate;
+            }
+
+            $columns = ['id', 'name'];
+            if (Schema::hasColumn('amenities', 'icon_key')) {
+                $columns[] = 'icon_key';
+            }
+            $amenityUsage = DB::table('amenities')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId))
+                ->when(Schema::hasColumn('amenities', 'deleted_at'), fn ($q) => $q->whereNull('deleted_at'))
+                ->orderBy('name')
+                ->limit(60)
+                ->get($columns)
+                ->map(fn ($amenity) => [
+                    'id'       => (int) $amenity->id,
+                    'name'     => (string) $amenity->name,
+                    'icon_key' => $amenity->icon_key ?? null,
+                    'bookings' => $byAmenity[(int) $amenity->id]['bookings'] ?? 0,
+                    'weekly'   => $byAmenity[(int) $amenity->id]['weekly'] ?? array_fill(0, 6, 0),
+                ])
+                ->sortByDesc('bookings')
+                ->values()
+                ->take(6)
+                ->all();
+        }
+
+        // Service requests by week of month: this month vs last month.
+        $thisMonth = array_fill(0, 5, 0);
+        $lastMonth = array_fill(0, 5, 0);
+        $tracked = 0;
+        $resolved = 0;
+        $recentRequests = [];
+        if (Schema::hasTable('complaints')) {
+            $base = DB::table('complaints')
+                ->whereNull('deleted_at')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId));
+
+            $weekly = (clone $base)
+                ->where('created_at', '>=', now()->subMonthNoOverflow()->startOfMonth())
+                ->selectRaw("DATE_FORMAT(created_at, '%Y-%m') as month_key, LEAST(FLOOR((DAY(created_at) - 1) / 7), 4) as week_slot, COUNT(*) as aggregate")
+                ->groupBy('month_key', 'week_slot')
+                ->get();
+            $currentKey = now()->format('Y-m');
+            foreach ($weekly as $row) {
+                $slot = (int) $row->week_slot;
+                if ($row->month_key === $currentKey) {
+                    $thisMonth[$slot] += (int) $row->aggregate;
+                } else {
+                    $lastMonth[$slot] += (int) $row->aggregate;
+                }
+            }
+
+            $statusCounts = (clone $base)
+                ->selectRaw('status, COUNT(*) as aggregate')
+                ->groupBy('status')
+                ->pluck('aggregate', 'status');
+            foreach ($statusCounts as $status => $count) {
+                if ($status === 'cancelled') {
+                    continue;
+                }
+                $tracked += (int) $count;
+                if (in_array($status, ['resolved', 'closed'], true)) {
+                    $resolved += (int) $count;
+                }
+            }
+
+            $recentRequests = (clone $base)
+                ->orderByDesc('created_at')
+                ->limit(6)
+                ->get(['id', 'title', 'category', 'status', 'priority', 'unit_number_snapshot', 'reporter_name_snapshot', 'created_at'])
+                ->map(fn ($row) => [
+                    'id'         => (int) $row->id,
+                    'title'      => (string) $row->title,
+                    'category'   => (string) $row->category,
+                    'status'     => (string) $row->status,
+                    'priority'   => (string) $row->priority,
+                    'unit'       => $row->unit_number_snapshot,
+                    'reporter'   => $row->reporter_name_snapshot,
+                    'created_at' => $row->created_at,
+                ])
+                ->values()
+                ->all();
+        }
+
+        $upcomingEvents = $upcomingEventsQuery
+            ->orderBy('notices.event_date')
+            ->limit(6)
+            ->get(['notices.id', 'notices.title', 'notices.event_date', 'notices.event_time', 'notices.location'])
+            ->map(fn ($row) => [
+                'id'         => (int) $row->id,
+                'title'      => (string) $row->title,
+                'event_date' => $row->event_date,
+                'event_time' => $row->event_time,
+                'location'   => $row->location,
+            ])
+            ->values()
+            ->all();
+
+        // Community activity without sign-in / session chatter.
+        $activityFeed = [];
+        if (Schema::hasTable('activity_logs')) {
+            $activityFeed = DB::table('activity_logs')
+                ->leftJoin('users', 'users.id', '=', 'activity_logs.user_id')
+                ->when($communityId, fn ($q) => $q->whereIn('activity_logs.user_id', function ($sub) use ($communityId) {
+                    $sub->from('community_memberships')
+                        ->where('community_id', $communityId)
+                        ->select('user_id');
+                }))
+                ->whereRaw("LOWER(CONCAT_WS(' ', activity_logs.action, activity_logs.log_type)) NOT REGEXP 'log[ _-]?in|log[ _-]?out|sign(ed)?[ _-]?(in|out)|otp|password|token|session|unlik'")
+                ->whereRaw("LOWER(COALESCE(activity_logs.description, '')) NOT LIKE 'signed in%'")
+                ->orderByDesc('activity_logs.created_at')
+                ->limit(8)
+                ->get([
+                    'activity_logs.id',
+                    'activity_logs.action',
+                    'activity_logs.description',
+                    'activity_logs.severity',
+                    'activity_logs.log_type',
+                    'activity_logs.created_at',
+                    'users.name as user_name',
+                ])
+                ->map(fn ($row) => [
+                    'id'          => (int) $row->id,
+                    'action'      => $row->action,
+                    'description' => $row->description,
+                    'severity'    => $row->severity,
+                    'log_type'    => $row->log_type,
+                    'user_name'   => $row->user_name,
+                    'created_at'  => $row->created_at,
+                ])
+                ->values()
+                ->all();
+        }
+
+        return [
+            'activity_feed'     => $activityFeed,
+            'total_units'       => $totalUnits,
+            'amenity_usage'     => $amenityUsage,
+            'requests_weekly'   => ['this_month' => $thisMonth, 'last_month' => $lastMonth],
+            'requests_tracked'  => $tracked,
+            'requests_resolved' => $resolved,
+            'resolution_rate'   => $tracked > 0 ? (int) round(($resolved / $tracked) * 100) : null,
+            'recent_requests'   => $recentRequests,
+            'upcoming_events'   => $upcomingEvents,
+        ];
     }
 
     /**
@@ -592,6 +780,136 @@ class DashboardController extends Controller
         }
 
         return $query;
+    }
+
+    /** @return list<array{type: string, count: int}> */
+    private function buildRequestMix(?int $communityId): array
+    {
+        $counts = [];
+        $add = function (string $bucket, int $count) use (&$counts): void {
+            if ($count <= 0) {
+                return;
+            }
+            $counts[$bucket] = ($counts[$bucket] ?? 0) + $count;
+        };
+
+        if (Schema::hasTable('unit_service_bills') && Schema::hasTable('property_services')) {
+            $rows = DB::table('unit_service_bills as b')
+                ->join('property_services as s', 's.id', '=', 'b.service_id')
+                ->when($communityId, fn ($q) => $q->where('b.community_id', $communityId))
+                ->selectRaw('s.category as category, COUNT(*) as count')
+                ->groupBy('s.category')
+                ->get();
+            foreach ($rows as $row) {
+                $add($this->requestMixBucket((string) $row->category), (int) $row->count);
+            }
+        }
+
+        if (Schema::hasTable('amenity_resident_bills')) {
+            $amenityBills = (int) DB::table('amenity_resident_bills')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId))
+                ->count();
+            $add('Amenities', $amenityBills);
+        }
+
+        if (Schema::hasTable('complaints')) {
+            $rows = DB::table('complaints')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId))
+                ->whereNull('deleted_at')
+                ->selectRaw('category, COUNT(*) as count')
+                ->groupBy('category')
+                ->get();
+            foreach ($rows as $row) {
+                $add($this->requestMixBucket((string) $row->category), (int) $row->count);
+            }
+        }
+
+        if (Schema::hasTable('reports')) {
+            $rows = DB::table('reports')
+                ->when($communityId, fn ($q) => $q->where('community_id', $communityId))
+                ->whereNull('deleted_at')
+                ->selectRaw('type, COUNT(*) as count')
+                ->groupBy('type')
+                ->get();
+            foreach ($rows as $row) {
+                $add($this->requestMixBucket((string) $row->type), (int) $row->count);
+            }
+        }
+
+        return collect($counts)
+            ->map(fn (int $count, string $type) => ['type' => $type, 'count' => $count])
+            ->sortByDesc('count')
+            ->values()
+            ->all();
+    }
+
+    private function requestMixBucket(string $raw): string
+    {
+        return match (strtolower(trim($raw))) {
+            'house_cleaning', 'cleaning', 'housekeeping' => 'Cleaning',
+            'security', 'security_safety', 'safety', 'parking' => 'Access & security',
+            'amenity', 'amenities', 'common_areas' => 'Amenities',
+            'pest_control', 'building_maintenance', 'plumbing', 'electrical', 'lifts', 'landscaping', 'maintenance', 'water', 'damage' => 'Maintenance',
+            default => 'Others',
+        };
+    }
+
+    /** @return list<array{day: string, band: string, count: int}> */
+    private function buildEngagement(?int $communityId): array
+    {
+        $days = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+        $bands = ['Morning', 'Afternoon', 'Evening', 'Night'];
+        $grid = [];
+        foreach ($bands as $band) {
+            foreach ($days as $day) {
+                $grid[$band][$day] = 0;
+            }
+        }
+
+        if (Schema::hasTable('activity_logs')) {
+            $rows = DB::table('activity_logs')
+                ->where('created_at', '>=', now()->subDays(120)->startOfDay())
+                ->when($communityId, function ($query) use ($communityId) {
+                    $query->whereIn('user_id', function ($sub) use ($communityId) {
+                        $sub->from('community_memberships')
+                            ->where('community_id', $communityId)
+                            ->select('user_id');
+                    });
+                })
+                ->selectRaw("
+                    CASE WEEKDAY(created_at)
+                        WHEN 0 THEN 'Mon' WHEN 1 THEN 'Tue' WHEN 2 THEN 'Wed' WHEN 3 THEN 'Thu'
+                        WHEN 4 THEN 'Fri' WHEN 5 THEN 'Sat' WHEN 6 THEN 'Sun'
+                    END as day_label,
+                    CASE
+                        WHEN HOUR(created_at) BETWEEN 5 AND 11 THEN 'Morning'
+                        WHEN HOUR(created_at) BETWEEN 12 AND 16 THEN 'Afternoon'
+                        WHEN HOUR(created_at) BETWEEN 17 AND 21 THEN 'Evening'
+                        ELSE 'Night'
+                    END as band_label,
+                    COUNT(*) as aggregate
+                ")
+                ->groupBy('day_label', 'band_label')
+                ->get();
+
+            foreach ($rows as $row) {
+                $day = (string) ($row->day_label ?? '');
+                $band = (string) ($row->band_label ?? '');
+                if ($day === '' || $band === '' || ! isset($grid[$band][$day])) {
+                    continue;
+                }
+                $grid[$band][$day] = (int) $row->aggregate;
+            }
+        }
+
+        $cells = [];
+        foreach ($bands as $band) {
+            foreach ($days as $day) {
+                $cells[] = ['day' => $day, 'band' => $band, 'count' => $grid[$band][$day]];
+            }
+        }
+
+        return $cells;
     }
 
     /** @param  \Illuminate\Support\Collection<string, int|string>  $indexed */

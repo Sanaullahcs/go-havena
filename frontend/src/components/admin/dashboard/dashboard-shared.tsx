@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { DashboardHeroArt, type DashboardHeroArtTone } from "@/components/shared/dashboard-hero-art";
 import { AdminBadge } from "@/components/admin/ui";
 import type { AdminDashboardPendingAction } from "@/lib/api/dashboard";
 import { NL } from "@/lib/design-tokens";
@@ -49,6 +50,7 @@ export function DashboardHero({
   refreshing,
   onRefresh,
   compact = false,
+  heroArt = true,
 }: {
   eyebrow: string;
   title: string;
@@ -60,16 +62,20 @@ export function DashboardHero({
   refreshing?: boolean;
   onRefresh?: () => void;
   compact?: boolean;
+  /** Blueprint community illustration on the right (dashboard home). */
+  heroArt?: boolean;
 }) {
   const gradient =
     variant === "community"
       ? "nl-dashboard-hero nl-dashboard-hero--community"
       : "nl-dashboard-hero nl-dashboard-hero--system";
+  const artTone: DashboardHeroArtTone = variant === "system" ? "system" : "community";
 
   if (compact) {
     return (
-      <section className={`${gradient} nl-dashboard-hero--compact`}>
-        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+      <section className={`${gradient} nl-dashboard-hero--compact relative overflow-hidden pr-[min(42vw,13rem)] sm:pr-[min(36vw,15rem)]`}>
+        {heroArt ? <DashboardHeroArt tone={artTone} size="ribbon" bleedTop /> : null}
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="min-w-0">
             <div className="flex flex-wrap items-baseline gap-x-2">
               <p className="nl-dashboard-eyebrow mb-0">{eyebrow}</p>
@@ -104,8 +110,9 @@ export function DashboardHero({
   }
 
   return (
-    <section className={gradient}>
-      <div className="flex flex-wrap items-start justify-between gap-4">
+    <section className={`${gradient} relative overflow-hidden pr-[min(44vw,14rem)] sm:pr-[min(38vw,16rem)]`}>
+      {heroArt ? <DashboardHeroArt tone={artTone} size="default" bleedTop /> : null}
+      <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <p className="nl-dashboard-eyebrow">{eyebrow}</p>
           <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900 sm:text-[1.75rem]">
@@ -134,7 +141,7 @@ export function DashboardHero({
       </div>
 
       {composeActions || generatedAt ? (
-        <div className="nl-dashboard-hero-foot">
+        <div className="nl-dashboard-hero-foot relative z-10">
           {generatedAt ? (
             <p className="text-[12px] text-slate-500">Last updated {generatedAt}</p>
           ) : (
