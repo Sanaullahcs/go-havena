@@ -142,6 +142,7 @@ export default function BankPaymentsPage() {
     <div className="min-w-0 space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
+          <p className="nl-eyebrow">Payments</p>
           <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">US Bank Payments</h2>
           <p className="mt-0.5 text-[13px] text-slate-500">
             Plaid Transfer: resident ACH debit into the Havena Plaid Ledger, then a credit to the community bank.

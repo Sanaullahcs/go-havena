@@ -8,12 +8,14 @@ import {
   ArrowDownRight,
   ArrowRight,
   ArrowUpRight,
+  BadgeCheck,
   Building2,
   CalendarDays,
   Check,
   CheckCircle2,
   ChevronDown,
   ClipboardList,
+  CloudSun,
   CreditCard,
   Download,
   Droplets,
@@ -24,10 +26,12 @@ import {
   MapPin,
   Megaphone,
   MessageSquare,
+  Moon,
   PieChart,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
+  Sun,
   TrendingUp,
   UserPlus,
   Users,
@@ -355,6 +359,26 @@ function DeltaPill({ value, suffix = "", neutralLabel }: { value: number; suffix
 /* Hero                                                                */
 /* ------------------------------------------------------------------ */
 
+function DayIcon() {
+  const hour = new Date().getHours();
+  const Icon = hour < 12 ? Sun : hour < 17 ? CloudSun : Moon;
+  return <Icon className="h-3.5 w-3.5" strokeWidth={2.3} aria-hidden />;
+}
+
+function HeroStat({ icon: Icon, value, label, tone }: { icon: LucideIcon; value: ReactNode; label: string; tone: (typeof SERIES)[number] }) {
+  return (
+    <span className="inline-flex items-center gap-2.5 rounded-2xl border border-white/90 bg-white/75 py-1.5 pl-1.5 pr-3.5 shadow-[0_8px_20px_-16px_rgba(10,42,67,0.55)] backdrop-blur-sm">
+      <span className="grid h-8 w-8 place-items-center rounded-xl" style={{ background: tone.soft, color: tone.ink }}>
+        <Icon className="h-4 w-4" strokeWidth={2.1} aria-hidden />
+      </span>
+      <span className="leading-none">
+        <span className="block text-[15px] font-bold tabular-nums text-[#0A2A43]">{value}</span>
+        <span className="mt-1 block text-[10.5px] font-semibold uppercase tracking-[0.08em] text-slate-500">{label}</span>
+      </span>
+    </span>
+  );
+}
+
 function Hero({
   adminName,
   community,
@@ -366,36 +390,39 @@ function Hero({
   units: number;
   residents: number;
 }) {
+  const today = new Date().toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
   return (
     <section className="studio-hero relative isolate overflow-hidden rounded-[1.75rem] border border-[#D5F1EC] sm:pr-[min(42vw,18rem)] lg:pr-[25rem]">
-      <svg className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-24 w-full" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden>
-        <path d="M0 80 C 220 30, 420 120, 640 70 S 1020 20, 1200 60 L1200 120 L0 120 Z" fill="rgba(20,184,166,0.10)" />
-        <path d="M0 100 C 260 60, 520 128, 780 92 S 1080 70, 1200 88 L1200 120 L0 120 Z" fill="rgba(56,189,248,0.10)" />
+      <svg className="pointer-events-none absolute inset-x-0 bottom-0 -z-10 h-20 w-full" viewBox="0 0 1200 120" preserveAspectRatio="none" aria-hidden>
+        <path d="M0 84 C 220 40, 420 120, 640 78 S 1020 34, 1200 66 L1200 120 L0 120 Z" fill="rgba(20,184,166,0.10)" />
+        <path d="M0 104 C 260 72, 520 128, 780 98 S 1080 80, 1200 94 L1200 120 L0 120 Z" fill="rgba(27,79,138,0.06)" />
+        <path d="M0 112 C 260 86, 520 126, 780 104 S 1080 90, 1200 102" fill="none" stroke="rgba(245,158,11,0.6)" strokeWidth="1.6" vectorEffect="non-scaling-stroke" />
+      </svg>
+      <svg className="pointer-events-none absolute -left-10 -top-16 -z-10 h-56 w-56 opacity-60" viewBox="0 0 200 200" aria-hidden>
+        <circle cx="100" cy="100" r="60" fill="none" stroke="rgba(20,184,166,0.16)" strokeWidth="1" />
+        <circle cx="100" cy="100" r="82" fill="none" stroke="rgba(20,184,166,0.10)" strokeWidth="1" />
+        <circle cx="100" cy="100" r="98" fill="none" stroke="rgba(245,158,11,0.18)" strokeWidth="1" strokeDasharray="2 6" />
       </svg>
       <DashboardHeroArt tone="community" size="tall" bleedTop fit="hero" className="!bottom-0 max-sm:!hidden lg:right-3" />
       <div className="relative z-10 px-5 py-6 sm:px-8 sm:py-7">
-        <p className="flex items-center gap-1.5 text-[13px] font-medium text-slate-600">
-          {greeting()}, {adminName}
-          <span className="studio-wave inline-block origin-[70%_70%]" aria-hidden>
-            👋
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12.5px] font-medium text-slate-600">
+          <span className="grid h-6 w-6 place-items-center rounded-full bg-[#FEF3DC] text-[#D97706] ring-1 ring-inset ring-[#FBE3B0]">
+            <DayIcon />
           </span>
+          <span>
+            {greeting()}, <span className="font-semibold text-[#0A2A43]">{adminName}</span>
+          </span>
+          <span className="h-1 w-1 rounded-full bg-slate-300" aria-hidden />
+          <span className="text-slate-500">{today}</span>
         </p>
-        <div className="mt-2 flex items-center gap-3">
-          <span className="h-9 w-[5px] shrink-0 rounded-full bg-gradient-to-b from-[#2DD4BF] to-[#0F766E]" aria-hidden />
-          <h2 className="truncate text-[1.65rem] font-bold leading-tight tracking-[-0.025em] text-[#0A2A43] sm:text-[2.1rem]">
-            {community}
-          </h2>
+        <div className="mt-2.5 flex items-center gap-2.5">
+          <h2 className="truncate text-[1.7rem] font-bold leading-tight tracking-[-0.03em] text-[#0A2A43] sm:text-[2.15rem]">{community}</h2>
+          <BadgeCheck className="h-6 w-6 shrink-0 fill-[#14B8A6] text-white" strokeWidth={2} aria-label="Verified community" />
         </div>
-        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 text-[12.5px] font-medium text-[#33536B]">
-          <span className="inline-flex items-center gap-1.5">
-            <Building2 className="h-4 w-4 text-[#0F766E]" strokeWidth={2} aria-hidden />
-            <span className="font-semibold tabular-nums text-[#0A2A43]">{units}</span> Units
-          </span>
-          <span className="inline-flex items-center gap-1.5">
-            <Users className="h-4 w-4 text-[#0F766E]" strokeWidth={2} aria-hidden />
-            <span className="font-semibold tabular-nums text-[#0A2A43]">{residents}</span> Residents
-          </span>
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-white/70 px-2.5 py-1 ring-1 ring-inset ring-[#CFEFE9]">
+        <div className="mt-4 flex flex-wrap items-center gap-2.5">
+          <HeroStat icon={Building2} value={units} label="Units" tone={SERIES[1]} />
+          <HeroStat icon={Users} value={residents} label="Residents" tone={SERIES[0]} />
+          <span className="inline-flex items-center gap-2 rounded-full border border-white/90 bg-white/75 px-3 py-2 text-[11.5px] font-semibold text-[#0F766E] backdrop-blur-sm">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-60" />
               <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
@@ -907,10 +934,12 @@ function EngagementHeatmap({ cells }: { cells: AdminDashboardEngagementCell[] })
                   key={`${day}-${band.key}`}
                   onMouseEnter={() => setHover({ day, band: band.key, count })}
                   onMouseLeave={() => setHover(null)}
-                  className={`h-[1.15rem] rounded-full transition-all duration-200 ${isHover ? "scale-y-125 ring-2 ring-[#1B4F8A]/30" : ""} ${isPeak ? "ring-2 ring-[#F59E0B] ring-offset-1" : ""}`}
+                  className={`relative h-[1.15rem] rounded-full transition-all duration-200 ${isHover ? "scale-y-125 ring-2 ring-[#1B4F8A]/30" : ""}`}
                   style={{ background: count === 0 ? "#F1F6F9" : heatColor(count / Math.max(max, 1)) }}
                   aria-label={`${count} on ${day} ${band.label.toLowerCase()}`}
-                />
+                >
+                  {isPeak ? <span className="absolute right-1.5 top-1/2 h-2 w-2 -translate-y-1/2 rounded-full bg-[#F59E0B] ring-2 ring-white" aria-hidden /> : null}
+                </span>
               );
             })}
           </div>
@@ -924,7 +953,7 @@ function EngagementHeatmap({ cells }: { cells: AdminDashboardEngagementCell[] })
           ))}
           High
           <span className="ml-2 inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-4 rounded-full bg-white ring-2 ring-[#F59E0B]" />
+            <span className="h-2 w-2 rounded-full bg-[#F59E0B] ring-2 ring-white shadow-[0_0_0_1px_#FBE3B0]" />
             Peak
           </span>
         </div>
@@ -1627,7 +1656,9 @@ export function CommunityDashboardStudio({ data, adminName }: { data: AdminDashb
               {stats.pending_approval_total > 0 ? "Review now →" : "All caught up"}
             </span>
           }
-          visual={<MiniBreakdown parts={breakdown} />}
+          visual={
+            stats.pending_approval_total === 0 || breakdown.some((part) => part.value > 0) ? <MiniBreakdown parts={breakdown} /> : null
+          }
         />
         <KpiCard
           label="Suspended members"

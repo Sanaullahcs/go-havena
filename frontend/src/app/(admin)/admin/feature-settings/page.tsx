@@ -115,13 +115,15 @@ export default function AdjustFeaturesPage() {
 
   return (
     <div className="mx-auto max-w-5xl space-y-5">
-      <div>
-        <p className="nl-eyebrow" style={{ color: "#1B4F8A" }}>Settings</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Adjust Features</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Turning a feature off or back on sends a request to the system administrator. It stays in its current state until that request is approved.
-          Features turned off by a system administrator are hidden here.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="nl-eyebrow" style={{ color: "#1B4F8A" }}>Settings</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Adjust Features</h1>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">
+            Turning a feature off or back on sends a request to the system administrator. It stays in its current state until that request is approved.
+            Features turned off by a system administrator are hidden here.
+          </p>
+        </div>
       </div>
 
       {groupedCatalog(catalog).map((group) => (

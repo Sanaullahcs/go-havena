@@ -345,6 +345,7 @@ export default function AdminBookingsPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
+          <p className="nl-eyebrow">Property</p>
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">Booking Request</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">
             {domainTab === "amenity"

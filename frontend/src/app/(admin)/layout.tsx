@@ -352,7 +352,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           />
           <main
             className={[
-              "mx-auto w-full min-w-0 overflow-x-hidden",
+              "nl-admin-main mx-auto w-full min-w-0 overflow-x-hidden",
               pathname === "/admin/billing"
                 ? "flex min-h-0 flex-1 flex-col overflow-y-auto px-4 pb-3 pt-6 sm:px-6 sm:pb-4 sm:pt-8"
                 : pathname.startsWith("/admin/setup")
@@ -378,7 +378,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="flex min-w-0 flex-col min-h-screen md:ml-60">
           <AdminTopBar title={title} onMenuOpen={() => setDrawerOpen(true)} />
 
-          <main className="mx-auto min-w-0 w-full max-w-[1680px] flex-1 overflow-x-hidden px-4 py-3 sm:px-5 sm:py-4 lg:px-6">
+          <main className="nl-admin-main mx-auto min-w-0 w-full max-w-[1680px] flex-1 overflow-x-hidden px-4 py-3 sm:px-5 sm:py-4 lg:px-6">
             {online ? <AdminPushBootstrap /> : null}
             {renderOutlet(children)}
           </main>

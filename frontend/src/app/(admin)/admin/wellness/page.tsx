@@ -616,12 +616,14 @@ export default function AdminWellnessPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="nl-eyebrow">Platform</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Wellness Programs</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Manage categories, courses, and lessons. Course descriptions are required. Lessons need a file or a link.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="nl-eyebrow">Platform</p>
+          <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Wellness Programs</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Manage categories, courses, and lessons. Course descriptions are required. Lessons need a file or a link.
+          </p>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-3">

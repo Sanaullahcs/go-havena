@@ -146,6 +146,7 @@ export default function ReferAndEarnPage() {
       {/* Compact header */}
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
+          <p className="nl-eyebrow">Finance</p>
           <h2 className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">Refer & Earn</h2>
           <p className="mt-0.5 text-[13px] text-slate-500">
             Share your link · earn {rewardLabel} Stripe credit per successful referral
