@@ -78,20 +78,17 @@ export function StatTile({
         </div>
       )}
 
-      <div
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg [&_svg]:h-[17px] [&_svg]:w-[17px]"
-        style={{ background: tile.iconBg, color: tile.iconColor }}
-      >
-        {icon}
-      </div>
-
       <div className="relative min-w-0 flex-1">
-        <p className="truncate text-[11px] font-medium uppercase tracking-wide" style={{ color: NL.textMuted }}>
-          {label}
-        </p>
-        <p className="truncate text-[1.35rem] font-bold tabular-nums leading-tight tracking-tight" style={{ color: tile.value }}>
-          {value}
-        </p>
+        <div className="flex items-start justify-between gap-2">
+          <p className="min-w-0 pt-0.5 text-[11.5px] font-semibold leading-tight text-slate-500">{label}</p>
+          <span
+            className="grid h-8 w-8 shrink-0 place-items-center rounded-xl transition-transform duration-300 group-hover:scale-105 group-hover:-rotate-3 [&_svg]:h-4 [&_svg]:w-4"
+            style={{ background: tile.iconBg, color: tile.iconColor, boxShadow: `inset 0 0 0 1px color-mix(in srgb, ${accent} 18%, transparent)` }}
+          >
+            {icon}
+          </span>
+        </div>
+        <p className="-mt-1 truncate text-[1.4rem] font-bold tabular-nums leading-tight tracking-[-0.02em] text-[#0A2A43]">{value}</p>
         {hint ? (
           hintMultiline ? (
             <div className="pt-0.5" style={{ color: NL.textSecondary }}>
@@ -108,22 +105,21 @@ export function StatTile({
   );
 
   const className = [
-    "group relative flex min-h-[4.25rem] min-w-0 gap-3 overflow-hidden rounded-xl border p-3.5",
-    hintMultiline ? "items-start" : "items-center",
-    "transition duration-200 hover:-translate-y-0.5 hover:shadow-md",
+    "group relative flex min-h-[4rem] min-w-0 items-start overflow-hidden rounded-2xl border bg-white px-3.5 py-3",
+    "transition-all duration-200 hover:-translate-y-0.5 hover:border-[#D8E6EE] hover:shadow-[0_14px_28px_-22px_rgba(10,42,67,0.55)]",
     onClick ? "w-full cursor-pointer text-left" : "",
   ].join(" ");
 
   const cardStyle = {
-    background: tile.wash,
-    borderColor: pressed ? accent : tile.border,
-    boxShadow: NL.shadowCard,
+    borderColor: pressed ? accent : "#E8EFF5",
+    boxShadow: pressed
+      ? `0 0 0 3px color-mix(in srgb, ${accent} 16%, transparent), 0 12px 24px -20px rgba(10,42,67,0.45)`
+      : "0 1px 2px rgba(10,42,67,0.04)",
   };
 
   if (onClick) {
     return (
       <button type="button" aria-pressed={pressed} onClick={onClick} className={className} style={cardStyle}>
-        <span className="absolute inset-x-0 top-0 h-[2px]" style={{ background: accent }} aria-hidden />
         {inner}
       </button>
     );
@@ -132,7 +128,6 @@ export function StatTile({
   if (href) {
     return (
       <Link href={href} className={className} style={cardStyle}>
-        <span className="absolute inset-x-0 top-0 h-[2px]" style={{ background: accent }} aria-hidden />
         {inner}
       </Link>
     );
@@ -140,7 +135,6 @@ export function StatTile({
 
   return (
     <div className={className} style={cardStyle}>
-      <span className="absolute inset-x-0 top-0 h-[2px]" style={{ background: accent }} aria-hidden />
       {inner}
     </div>
   );
@@ -148,9 +142,8 @@ export function StatTile({
 
 export function StatTileSkeleton() {
   return (
-    <div className="relative flex min-h-[4.25rem] items-center gap-3 overflow-hidden rounded-xl border border-slate-200/70 bg-white p-3.5 shadow-sm">
-      <div className="absolute inset-x-0 top-0 h-[2px] bg-slate-200/80" />
-      <div className="h-9 w-9 shrink-0 animate-skeleton rounded-lg bg-gradient-to-r from-slate-200/80 via-slate-100 to-slate-200/80 bg-[length:200%_100%]" />
+    <div className="relative flex min-h-[4rem] items-center gap-3 overflow-hidden rounded-2xl border border-[#E8EFF5] bg-white px-3.5 py-3">
+      <div className="h-10 w-10 shrink-0 animate-skeleton rounded-lg bg-gradient-to-r from-slate-200/80 via-slate-100 to-slate-200/80 bg-[length:200%_100%]" />
       <div className="min-w-0 flex-1 space-y-1.5">
         <div className="h-2.5 w-16 animate-skeleton rounded bg-gradient-to-r from-slate-200/80 via-slate-100 to-slate-200/80 bg-[length:200%_100%]" />
         <div className="h-5 w-10 animate-skeleton rounded bg-gradient-to-r from-slate-200/80 via-slate-100 to-slate-200/80 bg-[length:200%_100%]" />

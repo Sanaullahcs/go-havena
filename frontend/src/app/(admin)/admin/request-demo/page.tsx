@@ -154,12 +154,14 @@ export default function RequestDemoPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="nl-eyebrow">System Admin</p>
-        <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Request a Demo</h2>
-        <p className="mt-1 text-sm text-slate-500">
-          Demo requests submitted from the public landing page.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="nl-eyebrow">System Admin</p>
+          <h2 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Request a Demo</h2>
+          <p className="mt-1 text-sm text-slate-500">
+            Demo requests submitted from the public landing page.
+          </p>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

@@ -67,10 +67,12 @@ export default function KuickpayOversightPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">System admin</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">KuickPay oversight</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">{overview.note}</p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="nl-eyebrow">System admin</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">KuickPay oversight</h1>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">{overview.note}</p>
+        </div>
       </div>
 
       {!overview.operational ? (

@@ -274,12 +274,14 @@ export default function AdminServiceBillsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Unit billing</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Service bills</h1>
-        <p className="mt-1 max-w-2xl text-sm text-slate-500">
-          Review unit payment proofs for automatic and optional services. Approve or reject submitted receipts from the table.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="nl-eyebrow">Unit billing</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Service bills</h1>
+          <p className="mt-1 max-w-2xl text-sm text-slate-500">
+            Review unit payment proofs for automatic and optional services. Approve or reject submitted receipts from the table.
+          </p>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

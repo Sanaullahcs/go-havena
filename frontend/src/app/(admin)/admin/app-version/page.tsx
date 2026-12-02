@@ -67,7 +67,7 @@ function PlatformCard({
     <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <div className="mb-4 flex items-center justify-between gap-3">
         <div>
-          <p className="nl-eyebrow">Platform</p>
+          <span className="nl-eyebrow block">Platform</span>
           <h2 className="text-lg font-semibold text-slate-900">{title}</h2>
         </div>
         <Download className="h-5 w-5 text-slate-400" aria-hidden />

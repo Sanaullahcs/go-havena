@@ -243,7 +243,7 @@ export default function BillingCouponsPage() {
     <div className="space-y-6">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-teal-700">Billing</p>
+          <p className="nl-eyebrow">Billing</p>
           <h1 className="text-2xl font-bold text-slate-900">Subscription coupons</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-600">
             Create promo codes for community checkout. Discounts apply after the 30-day trial on paid invoices.

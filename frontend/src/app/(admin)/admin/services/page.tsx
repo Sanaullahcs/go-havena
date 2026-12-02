@@ -396,7 +396,7 @@ export default function AdminServicesPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Unit billing</p>
+          <p className="nl-eyebrow">Unit billing</p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Services</h1>
           <p className="mt-1 max-w-2xl text-sm text-slate-500">
             Automatic Services Bills are automatically generated for every residential unit in the community. Optional Services Bills are generated for the unit's designated billing contact only after the Community Admin approves the subscription request.

@@ -93,14 +93,16 @@ export default function FeatureDisableRequestsPage() {
 
   return (
     <div className="space-y-5">
-      <div>
-        <p className="nl-eyebrow" style={{ color: "#1B4F8A" }}>System Admin</p>
-        <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Feature requests</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          {rows.length === 0
-            ? "No pending requests. New requests show up here automatically."
-            : `${rows.length} pending ${rows.length === 1 ? "request" : "requests"}. Approving applies the requested change. Rejecting leaves the feature as it is.`}
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="nl-eyebrow" style={{ color: "#1B4F8A" }}>System Admin</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-slate-900">Feature requests</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {rows.length === 0
+              ? "No pending requests. New requests show up here automatically."
+              : `${rows.length} pending ${rows.length === 1 ? "request" : "requests"}. Approving applies the requested change. Rejecting leaves the feature as it is.`}
+          </p>
+        </div>
       </div>
 
       {rows.length === 0 ? (

@@ -172,7 +172,7 @@ export default function AdminKuickpayPage() {
     <div className="space-y-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-400">Pakistan payments</p>
+          <p className="nl-eyebrow">Pakistan payments</p>
           <h1 className="mt-1 flex items-center gap-2 text-2xl font-bold tracking-tight text-slate-900">
             <span className="grid h-8 w-8 place-items-center rounded-lg bg-[#EF4B23] text-sm font-extrabold text-white">K</span>
             KuickPay

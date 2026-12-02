@@ -224,12 +224,14 @@ export default function UnitRequestsPage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="nl-eyebrow">Property</p>
-        <h1 className="nl-page-title font-bold">Unit Requests</h1>
-        <p className="mt-1 max-w-2xl text-[13.5px] text-slate-500">
-          Review self-signup unit packages and add-on unit requests. Approve or reject the entire package in one action.
-        </p>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="nl-eyebrow">Property</p>
+          <h1 className="nl-page-title font-bold">Unit Requests</h1>
+          <p className="mt-1 max-w-2xl text-[13.5px] text-slate-500">
+            Review self-signup unit packages and add-on unit requests. Approve or reject the entire package in one action.
+          </p>
+        </div>
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">

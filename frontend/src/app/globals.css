@@ -62,6 +62,8 @@ body {
 .nl-sidebar-scroll::-webkit-scrollbar { width: 5px; }
 .nl-sidebar-scroll::-webkit-scrollbar-thumb { background: transparent; border: none; }
 .nl-sidebar-scroll:hover::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+.nl-sidebar-scroll--dark:hover { scrollbar-color: rgba(255, 255, 255, 0.18) transparent; }
+.nl-sidebar-scroll--dark:hover::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.18); }
 
 /* ─── Sidebar brand ─── */
 .nl-sidebar-brand {
@@ -4326,3 +4328,94 @@ iframe[src*="cdn.plaid.com"] {
   max-width: 100vw !important;
 }
 
+
+/* ─── Admin page header v2 ───────────────────────────────────────────
+   Every admin page renders: row > [title block: p.nl-eyebrow + h1/h2 + p] + actions.
+   Restyle that exact shape into a compact branded header card. */
+.nl-admin-main :where(div, header):has(> div:first-child > p.nl-eyebrow:first-child + :is(h1, h2)) {
+  position: relative;
+  overflow: hidden;
+  align-items: center;
+  padding: 0.95rem 1.15rem 2.05rem 1.25rem;
+  border-radius: 1.25rem;
+  border: 1px solid #e6eff5;
+  background-color: #ffffff;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1200 48' preserveAspectRatio='none'%3E%3Cpath d='M0 30 C 150 6 330 6 520 24 S 900 46 1200 12 L1200 48 L0 48 Z' fill='%2314B8A6' fill-opacity='0.09'/%3E%3Cpath d='M0 40 C 220 22 420 48 660 34 S 1020 22 1200 32 L1200 48 L0 48 Z' fill='%231B4F8A' fill-opacity='0.05'/%3E%3Cpath d='M0 26 C 150 2 330 2 520 20 S 900 42 1200 8' fill='none' stroke='%23F59E0B' stroke-opacity='0.65' stroke-width='1.5' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right bottom;
+  background-size: 100% 40px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 16px 36px -30px rgba(10, 42, 67, 0.4);
+}
+.nl-admin-main :where(div, header):has(> div:first-child > p.nl-eyebrow:first-child + :is(h1, h2)) > div:first-child {
+  position: relative;
+  padding-left: 0.95rem;
+}
+.nl-admin-main :where(div, header):has(> div:first-child > p.nl-eyebrow:first-child + :is(h1, h2)) > div:first-child::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0.1rem;
+  bottom: 0.1rem;
+  width: 4px;
+  border-radius: 9999px;
+  background: linear-gradient(#f59e0b 0 9px, transparent 9px 13px, #14b8a6 13px);
+}
+.nl-admin-main :is(div, header) > div:first-child > p.nl-eyebrow:first-child:has(+ :is(h1, h2)) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.18rem 0.6rem 0.18rem 0.5rem;
+  border-radius: 9999px;
+  background: #e6faf6;
+  color: #0f766e;
+  font-size: 0.625rem;
+  letter-spacing: 0.14em;
+  line-height: 1.2;
+}
+.nl-admin-main :is(div, header) > div:first-child > p.nl-eyebrow:first-child:has(+ :is(h1, h2))::before {
+  content: "";
+  width: 0.375rem;
+  height: 0.375rem;
+  border-radius: 9999px;
+  background: #f59e0b;
+}
+.nl-admin-main :is(div, header) > div:first-child > p.nl-eyebrow:first-child + :is(h1, h2) {
+  margin-top: 0.4rem;
+  font-size: 1.35rem;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: #0a2a43;
+}
+.nl-admin-main :is(div, header) > div:first-child > p.nl-eyebrow:first-child + :is(h1, h2) + p {
+  margin-top: 0.2rem;
+  max-width: 62ch;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+  color: #64748b;
+}
+@media (max-width: 639px) {
+  .nl-admin-main :where(div, header):has(> div:first-child > p.nl-eyebrow:first-child + :is(h1, h2)) {
+    padding: 0.85rem 0.9rem 1.75rem 1rem;
+    background-size: 100% 32px;
+  }
+}
+
+/* Admin sidebar — official lockup on the navy rail (compact white tile, soft teal halo). */
+.nl-sidebar-lockup .nl-login-brand__mark {
+  height: 2.5rem;
+  width: 2.5rem;
+  border-radius: 0.75rem;
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.14), 0 10px 22px -14px rgba(20, 184, 166, 0.9);
+  transition: transform 0.3s ease;
+}
+.nl-sidebar-lockup:hover .nl-login-brand__mark {
+  transform: rotate(-4deg);
+}
+.nl-sidebar-lockup .nl-login-brand__mark {
+  overflow: hidden;
+}
+.nl-sidebar-lockup .nl-login-brand__mark img {
+  width: 34px;
+  height: 34px;
+  max-width: none;
+}

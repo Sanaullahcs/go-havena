@@ -8,13 +8,14 @@ import { FEATURES_UPDATED_EVENT } from "@/components/auth/feature-settings-sync"
 import { adminFeatureForPath, isResidentFeatureEnabled } from "@/lib/resident-features";
 import { isPlaidAvailable } from "@/lib/plaid-eligibility";
 import { fetchMessageUnreadCount, MESSAGES_UNREAD_EVENT } from "@/lib/api/messages";
-import { HavenaMark } from "@/components/shared/havena-mark";
+import { HavenaLockup } from "@/components/shared/havena-lockup";
 import type { LucideIcon } from "lucide-react";
 import {
   Activity,
   Building2,
   CalendarCheck,
   CalendarDays,
+  ChevronDown,
   ClipboardList,
   CreditCard,
   Droplets,
@@ -125,81 +126,120 @@ const communitySettingsNav: NavItem[] = [
   { href: "/admin/feature-settings", label: "Adjust Features", icon: Settings },
 ];
 
-/* ─── NavSection ─── */
+/* ─── Helpers ─── */
+
+const COLLAPSE_KEY = "havena_admin_sidebar_collapsed";
+
+function isActivePath(href: string, pathname: string) {
+  return href === "/admin" ? pathname === "/admin" : pathname.startsWith(href);
+}
+
+function readCollapsed(): Set<string> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSE_KEY);
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
+function writeCollapsed(value: Set<string>) {
+  try {
+    window.localStorage.setItem(COLLAPSE_KEY, JSON.stringify([...value]));
+  } catch {
+    /* storage unavailable — collapse state just won't persist */
+  }
+}
+
+/* ─── NavLink ─── */
+
+function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: string; onNavigate?: () => void }) {
+  const router = useRouter();
+  const active = isActivePath(item.href, pathname);
+  const Icon = item.icon;
+  return (
+    <Link
+      href={item.href}
+      prefetch
+      aria-current={active ? "page" : undefined}
+      onMouseEnter={() => router.prefetch(item.href)}
+      onFocus={() => router.prefetch(item.href)}
+      onClick={onNavigate}
+      className={[
+        "group relative flex items-center gap-2.5 rounded-xl px-2.5 py-[7px] text-[13px] font-medium transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6]/60",
+        active
+          ? "bg-[#14B8A6]/[0.13] font-semibold text-white ring-1 ring-inset ring-[#14B8A6]/30"
+          : "text-[#B7C8D8] hover:bg-white/[0.06] hover:text-white",
+      ].join(" ")}
+    >
+      {active ? <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-[#F59E0B]" aria-hidden /> : null}
+      <span
+        className={[
+          "grid h-7 w-7 shrink-0 place-items-center rounded-lg transition-all duration-200",
+          active ? "bg-[#14B8A6] text-white" : "bg-white/[0.04] text-[#8FA8BF] group-hover:bg-white/10 group-hover:text-[#5EEAD4]",
+        ].join(" ")}
+      >
+        <Icon className="h-[15px] w-[15px]" strokeWidth={2} aria-hidden />
+      </span>
+      <span className="min-w-0 flex-1 truncate leading-4">{item.label}</span>
+      {item.badge && item.badge > 0 ? (
+        <span className="flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[#F59E0B] px-1.5 text-[10px] font-bold text-[#0B2540] shadow-[0_4px_10px_-4px_rgba(245,158,11,0.9)]">
+          {item.badge > 99 ? "99+" : item.badge}
+        </span>
+      ) : null}
+    </Link>
+  );
+}
+
+/* ─── NavSection (collapsible) ─── */
 
 function NavSection({
   title,
   items,
   pathname,
   onNavigate,
+  collapsed,
+  onToggle,
 }: {
   title?: string;
   items: NavItem[];
   pathname: string;
   onNavigate?: () => void;
+  collapsed?: boolean;
+  onToggle?: () => void;
 }) {
-  const router = useRouter();
+  const hasActive = items.some((item) => isActivePath(item.href, pathname));
+  const open = !title || !collapsed || hasActive;
+  const unread = items.reduce((sum, item) => sum + (item.badge ?? 0), 0);
 
   return (
-    <div className="space-y-0.5">
-      {title && (
-        <p className="flex items-center gap-2 px-2 pb-1.5 pt-2.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-slate-400">
-          {title}
-          <span className="h-px flex-1 bg-slate-100" aria-hidden />
-        </p>
-      )}
-      {items.map((item) => {
-        const active =
-          item.href === "/admin"
-            ? pathname === "/admin"
-            : pathname.startsWith(item.href);
-        const Icon = item.icon;
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            prefetch
-            onMouseEnter={() => router.prefetch(item.href)}
-            onFocus={() => router.prefetch(item.href)}
-            onClick={onNavigate}
-            className={[
-              "group relative flex items-center gap-2.5 overflow-hidden rounded-xl px-2.5 py-2 text-[13px] font-medium transition-colors duration-150",
-              active
-                ? "text-white shadow-md"
-                : "text-slate-600 hover:bg-[#E8F0F7] hover:text-[#1B4F8A]",
-            ].join(" ")}
-            style={
-              active
-                ? { background: "#1B4F8A", boxShadow: "0 4px 12px rgba(27, 79, 138, 0.22)" }
-                : undefined
-            }
-          >
-            <span
-              className={[
-                "flex h-7 w-7 shrink-0 items-center justify-center rounded-lg transition-all duration-200",
-                active
-                  ? "bg-white/15 text-white"
-                  : "text-slate-400 group-hover:scale-105 group-hover:text-[#1B4F8A]",
-              ].join(" ")}
-            >
-              <Icon className="h-4 w-4" strokeWidth={2} aria-hidden />
-            </span>
-            <span className="min-w-0 leading-4">{item.label}</span>
-            {item.badge && item.badge > 0 ? (
-              <span
-                className={[
-                  "ml-auto flex h-5 min-w-[20px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold",
-                  active ? "bg-white text-[#1B4F8A]" : "bg-[#1B4F8A] text-white",
-                ].join(" ")}
-              >
-                {item.badge > 99 ? "99+" : item.badge}
-              </span>
-            ) : active ? (
-              <span className="ml-auto h-1.5 w-1.5 rounded-full bg-white/80" aria-hidden />
-            ) : null}
-          </Link>
-        );
-      })}
+    <div className={title ? "pt-2" : undefined}>
+      {title ? (
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={open}
+          className="group flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6]/50"
+        >
+          <span className={`text-[10px] font-bold uppercase tracking-[0.16em] transition-colors ${hasActive ? "text-[#5EEAD4]" : "text-[#6F8BA4] group-hover:text-[#B7C8D8]"}`}>
+            {title}
+          </span>
+          <span className="h-px flex-1 bg-white/[0.07]" aria-hidden />
+          {!open && unread > 0 ? <span className="h-1.5 w-1.5 rounded-full bg-[#F59E0B]" aria-label={`${unread} unread`} /> : null}
+          <ChevronDown
+            className={`h-3.5 w-3.5 text-[#6F8BA4] transition-transform duration-300 group-hover:text-[#B7C8D8] ${open ? "" : "-rotate-90"}`}
+            strokeWidth={2.4}
+            aria-hidden
+          />
+        </button>
+      ) : null}
+      <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${open ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+        <div className="space-y-0.5 overflow-hidden">
+          {items.map((item) => (
+            <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
+          ))}
+        </div>
+      </div>
     </div>
   );
 }
@@ -210,14 +250,11 @@ function Brand() {
   const roleLabel = isSystemAdminUser(getUser()) ? "System Admin" : "Community Admin";
 
   return (
-    <Link href="/admin" className="nl-sidebar-brand">
-      <span className="nl-sidebar-brand-mark nl-sidebar-brand-mark--solid">
-        <HavenaMark size={40} />
-      </span>
-      <span className="nl-sidebar-brand-copy">
-        <span className="nl-sidebar-brand-name">Havena</span>
-        <span className="nl-sidebar-brand-role">{roleLabel}</span>
-      </span>
+    <Link
+      href="/admin"
+      className="nl-sidebar-lockup group flex items-center rounded-2xl px-2 py-2 transition-colors hover:bg-white/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#14B8A6]/60"
+    >
+      <HavenaLockup size={30} boxed tone="light" label={roleLabel} nameClassName="text-[1.3rem]" />
     </Link>
   );
 }
@@ -236,6 +273,16 @@ function SidebarInner({
   const [user, setUser] = useState(() => getUser());
   const isSystemAdmin = user?.role === "system_admin" || user?.role === "admin";
   const [messageUnread, setMessageUnread] = useState(0);
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => (typeof window === "undefined" ? new Set() : readCollapsed()));
+
+  const toggleGroup = (title: string) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(title)) next.delete(title);
+      else next.add(title);
+      writeCollapsed(next);
+      return next;
+    });
 
   useEffect(() => {
     const syncUser = () => setUser(getUser());
@@ -302,46 +349,62 @@ function SidebarInner({
     }))
     .filter((group) => group.items.length > 0);
 
+  const sections = isSystemAdmin
+    ? [
+        { title: "User Management", items: systemAdminNav.slice(0, 2) },
+        { title: "Platform", items: systemAdminNav.slice(2) },
+      ]
+    : visibleCommunityGroups;
+
   return (
-    <div className="flex h-full min-h-0 w-full flex-1 flex-col">
+    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col">
       {!hideBrand && (
-        <div className="mb-1.5 shrink-0 border-b border-slate-100 pb-1.5">
+        <div className="mb-3 shrink-0 border-b border-white/[0.07] pb-3">
           <Brand />
         </div>
       )}
 
-      <nav className="nl-sidebar-scroll -mr-2 min-h-0 flex-1 space-y-1 overflow-y-auto pr-2">
-        {isSystemAdmin ? (
-          <>
-            <NavSection items={overviewNav} pathname={pathname} onNavigate={onNavigate} />
-            <NavSection title="User Management" items={systemAdminNav.slice(0, 2)} pathname={pathname} onNavigate={onNavigate} />
-            <NavSection title="Platform" items={systemAdminNav.slice(2)} pathname={pathname} onNavigate={onNavigate} />
-            <p className="px-2 pt-3 text-[11px] leading-relaxed text-slate-400">
-              Manage community admins and residents, review community requests, configure regions, and set subscription plans.
-            </p>
-          </>
-        ) : (
-          <>
-            <NavSection items={overviewNav} pathname={pathname} onNavigate={onNavigate} />
-            {visibleCommunityGroups.map((group) => (
-              <NavSection
-                key={group.title}
-                title={group.title}
-                items={group.items}
-                pathname={pathname}
-                onNavigate={onNavigate}
-              />
-            ))}
-            <NavSection title="Settings" items={communitySettingsNav} pathname={pathname} onNavigate={onNavigate} />
-            <p className="px-2 pt-3 text-[11px] leading-relaxed text-slate-400">
-              Approve residents, publish content, and moderate your community marketplace.
-            </p>
-          </>
-        )}
+      <nav className="nl-sidebar-scroll nl-sidebar-scroll--dark -mr-2 min-h-0 flex-1 overflow-y-auto pb-4 pl-3 pr-2 -ml-3">
+        <NavSection items={overviewNav} pathname={pathname} onNavigate={onNavigate} />
+        {sections.map((group) => (
+          <NavSection
+            key={group.title}
+            title={group.title}
+            items={group.items}
+            pathname={pathname}
+            onNavigate={onNavigate}
+            collapsed={collapsed.has(group.title)}
+            onToggle={() => toggleGroup(group.title)}
+          />
+        ))}
       </nav>
+
+      {!isSystemAdmin ? (
+        <div className="relative shrink-0 border-t border-white/[0.07] pt-3">
+          <div className="-ml-3 pl-3">
+            {communitySettingsNav.map((item) => (
+              <NavLink key={item.href} item={item} pathname={pathname} onNavigate={onNavigate} />
+            ))}
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }
+
+/* ─── Decorative backdrop ─── */
+
+function SidebarBackdrop() {
+  return (
+    <svg className="pointer-events-none absolute inset-x-0 bottom-0 h-44 w-full" viewBox="0 0 240 180" preserveAspectRatio="none" aria-hidden>
+      <path d="M0 110 C 60 70, 120 150, 240 96 L240 180 L0 180 Z" fill="rgba(20,184,166,0.10)" />
+      <path d="M0 140 C 80 110, 150 176, 240 132 L240 180 L0 180 Z" fill="rgba(20,184,166,0.08)" />
+      <path d="M0 162 C 70 150, 170 178, 240 158" fill="none" stroke="rgba(245,158,11,0.35)" strokeWidth="1.2" />
+    </svg>
+  );
+}
+
+const SIDEBAR_SURFACE = "bg-[#0B2540] text-white";
 
 /* ─── Public component ─── */
 
@@ -357,7 +420,8 @@ export function AdminSidebar({
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-40 hidden h-dvh w-60 flex-col overflow-hidden border-r border-[#EDEDED] bg-white px-3 py-3 md:flex">
+      <aside className={`fixed inset-y-0 left-0 z-40 hidden h-dvh w-60 flex-col overflow-hidden px-3 py-4 md:flex ${SIDEBAR_SURFACE}`}>
+        <SidebarBackdrop />
         <SidebarInner pathname={pathname} />
       </aside>
 
@@ -365,16 +429,17 @@ export function AdminSidebar({
       {open && (
         <div className="fixed inset-0 z-40 md:hidden">
           <div
-            className="absolute inset-0 bg-slate-900/20 backdrop-blur-sm"
+            className="absolute inset-0 bg-slate-900/40 backdrop-blur-sm"
             onClick={onClose}
             aria-hidden
           />
-          <aside className="absolute left-0 top-0 flex h-full w-[17.5rem] flex-col border-r border-slate-200 bg-white px-3 py-4 shadow-2xl">
-            <div className="mb-1.5 flex shrink-0 items-start justify-between gap-2 border-b border-slate-100 pb-1.5">
+          <aside className={`absolute left-0 top-0 flex h-full w-[17.5rem] flex-col overflow-hidden px-3 py-4 shadow-2xl ${SIDEBAR_SURFACE}`}>
+            <SidebarBackdrop />
+            <div className="relative mb-3 flex shrink-0 items-center justify-between gap-2 border-b border-white/[0.07] pb-3">
               <Brand />
               <button
                 onClick={onClose}
-                className="rounded-xl p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+                className="rounded-xl p-2 text-[#8FA8BF] transition hover:bg-white/10 hover:text-white"
                 aria-label="Close menu"
               >
                 <X className="h-5 w-5" strokeWidth={2} />
@@ -387,5 +452,3 @@ export function AdminSidebar({
     </>
   );
 }
-
-
