@@ -96,19 +96,19 @@ export type SchedulePreview = {
   overnight: boolean;
 };
 
-export function resolveEffectiveEndDate(startDate: string, endDate: string): string {
-  const start = startDate.trim().slice(0, 10);
-  const end = endDate.trim().slice(0, 10);
+export function resolveEffectiveEndDate(startDate: string, endDate?: string | null): string {
+  const start = String(startDate ?? "").trim().slice(0, 10);
+  const end = String(endDate ?? "").trim().slice(0, 10);
   return end || start;
 }
 
 export function isScheduleEndBeforeStart(
   startDate: string,
   startTime: string,
-  endDate: string,
-  endTime: string,
+  endDate?: string | null,
+  endTime?: string | null,
 ): boolean {
-  const startDay = startDate.trim().slice(0, 10);
+  const startDay = String(startDate ?? "").trim().slice(0, 10);
   const endDay = resolveEffectiveEndDate(startDate, endDate);
   if (!startDay || !endDay) return false;
   if (endDay < startDay) return true;

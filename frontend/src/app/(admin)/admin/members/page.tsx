@@ -4,7 +4,7 @@ import { ClearableInput } from "@/components/admin/clearable-field";
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSearchParams } from "next/navigation";
-import { AdminBadge, StatTile, DataTable, DtTable, DtHead, DtRow, DtCell, DtPagination } from "@/components/admin/ui";
+import { AdminBadge, StatTile, DataTable, DtTable, DtHead, DtRow, DtCell, DtPagination, DtActionsCell } from "@/components/admin/ui";
 import { ArrowLeft, X } from "lucide-react";
 import { ResidentInviteProfileNotice } from "@/components/admin/resident-invite-profile-notice";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
@@ -831,7 +831,11 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
                 <DtRow
                   key={isSystemResidents ? String(m.id) : `${m.id}-${m.community_id ?? "none"}-${m.membership_id ?? m.status}`}
                   muted={m.status === "banned" || m.status === "inactive"}
-                  className={selected ? "bg-blue-50/70" : undefined}
+                  className={selected ? "bg-[rgba(20,184,166,0.12)] shadow-[inset_3px_0_0_0_#14B8A6]" : undefined}
+                  aria-label={`View profile for ${m.name}`}
+                  onClick={() => {
+                    void openProfile(m);
+                  }}
                 >
                   <DtCell first>
                     <div className="flex items-center gap-3">
@@ -886,7 +890,7 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
                   <DtCell>
                     <AdminBadge tone={st.tone}>{st.label}</AdminBadge>
                   </DtCell>
-                  <DtCell last right>
+                  <DtActionsCell>
                     <AdminActionsMenu
                       actions={
                         isOwnCommunityAdminRecord(m, currentUser?.id)
@@ -1028,7 +1032,7 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
                               ]
                       }
                     />
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               );
             })}

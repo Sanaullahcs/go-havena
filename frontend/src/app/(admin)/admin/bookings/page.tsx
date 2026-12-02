@@ -6,15 +6,7 @@ import { CalendarCheck2, Check, Clock3, Receipt, X } from "lucide-react";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { BookingInfoModal } from "@/components/admin/booking-info-modal";
 import { MemberUnitsLabel } from "@/components/admin/member-units-label";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { AmenityIcon } from "@/components/admin/amenity-icon";
 import { confirmAction, confirmRejectWithReason, toastError, toastSuccess } from "@/lib/alert";
 import { apiError } from "@/lib/api/client";
@@ -415,7 +407,7 @@ export default function AdminBookingsPage() {
                 const busy = busyId === booking.id;
                 const isPending = booking.status === "pending";
                 return (
-                  <DtRow key={booking.id}>
+                  <DtRow key={booking.id} aria-label="View booking details" onClick={() => setViewingBooking(booking)}>
                     <DtCell>
                       <div className="flex items-center gap-3">
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50">
@@ -447,7 +439,7 @@ export default function AdminBookingsPage() {
                     <DtCell>
                       <AdminBadge tone={status.tone}>{status.label}</AdminBadge>
                     </DtCell>
-                    <DtCell right>
+                    <DtActionsCell>
                       <AdminActionsMenu
                         disabled={busy}
                         actions={[
@@ -474,7 +466,7 @@ export default function AdminBookingsPage() {
                             : []),
                         ]}
                       />
-                    </DtCell>
+                    </DtActionsCell>
                   </DtRow>
                 );
               })}
@@ -500,7 +492,7 @@ export default function AdminBookingsPage() {
                 const busy = busyId === subscription.id;
                 const isPending = subscription.status === "pending";
                 return (
-                  <DtRow key={subscription.id}>
+                  <DtRow key={subscription.id} aria-label="View subscription details" onClick={() => setViewingSubscription(subscription)}>
                     <DtCell>
                       <p className="truncate font-semibold text-slate-900">{subscription.service_name || "Service"}</p>
                     </DtCell>
@@ -531,7 +523,7 @@ export default function AdminBookingsPage() {
                     <DtCell>
                       <AdminBadge tone={status.tone}>{status.label}</AdminBadge>
                     </DtCell>
-                    <DtCell right>
+                    <DtActionsCell>
                       <AdminActionsMenu
                         disabled={busy}
                         actions={[
@@ -558,7 +550,7 @@ export default function AdminBookingsPage() {
                             : []),
                         ]}
                       />
-                    </DtCell>
+                    </DtActionsCell>
                   </DtRow>
                 );
               })}

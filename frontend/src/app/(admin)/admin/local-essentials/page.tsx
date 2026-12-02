@@ -6,16 +6,7 @@ import { CheckCircle2, Clock3, Filter, Layers, MapPin, Phone, Plus, X } from "lu
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { AdminPhoneInput } from "@/components/admin/phone-input";
 import { CommunityAddressPicker, type CommunityAddressValue } from "@/components/admin/community-address-picker";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { PageError, PageLoader } from "@/components/shared/page-states";
 import { confirmDelete, toastError, toastSuccess } from "@/lib/alert";
 import { ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin/table-pagination";
@@ -422,7 +413,7 @@ export default function LocalEssentialsPage() {
               const phoneText = isEntry ? row.entry.phone : row.suggestion.phone;
               const addressText = isEntry ? row.entry.address : row.suggestion.address;
               return (
-                <DtRow key={row.key}>
+                <DtRow key={row.key} aria-label={`View ${name}`} onClick={() => setViewing(row)}>
                   <DtCell first>
                     <p className="font-semibold text-slate-900">{name}</p>
                   </DtCell>
@@ -434,7 +425,7 @@ export default function LocalEssentialsPage() {
                       {isEntry ? "Published" : "Pending"}
                     </AdminBadge>
                   </DtCell>
-                  <DtCell last right>
+                  <DtActionsCell>
                     <AdminActionsMenu
                       disabled={busy}
                       actions={[
@@ -447,7 +438,7 @@ export default function LocalEssentialsPage() {
                           : [{ label: "Reject", icon: "ban" as const, tone: "danger" as const, onClick: () => void onReview(row.suggestion, "reject") }]),
                       ]}
                     />
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               );
             })}

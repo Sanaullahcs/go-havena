@@ -1,6 +1,5 @@
 import {
   AsYouType,
-  Metadata,
   parsePhoneNumberFromString,
   isValidPhoneNumber,
   validatePhoneNumberLength,
@@ -8,7 +7,6 @@ import {
 } from "libphonenumber-js/max";
 import { DEFAULT_PHONE_COUNTRY, formatDialLabel, getCountryByCode } from "./countries";
 
-const metadataReader = new Metadata();
 const maxLengthCache = new Map<string, number>();
 
 export type PhoneFieldState = {
@@ -95,12 +93,10 @@ function phoneLengthStatus(digits: string, country: string): ReturnType<typeof v
 function maxNationalLength(country: string): number {
   const cached = maxLengthCache.get(country);
   if (cached) return cached;
-  let max = 15;
-  try {
-    metadataReader.selectNumberingPlan(country as never);
-    const lengths = metadataReader.numberingPlan.possibleLengths();
-    if (lengths.length) max = Math.max(...lengths);
-  } catch {
+  // Prefer length probes over Metadata — tsx/CJS cannot construct Metadata from
+  // libphonenumber-js/max, and min's Metadata breaks under the same loader.
+  let max = country === "US" || country === "CA" ? 10 : 15;
+  if (country !== "US" && country !== "CA") {
     for (let length = 1; length <= 16; length += 1) {
       if (phoneLengthStatus("9".repeat(length), country) === "TOO_LONG") {
         max = length - 1;
@@ -217,6 +213,8 @@ export function parsePhoneInputChange(text: string, country: string, previousDig
 
 export function isValidPhone(digits: string, country = DEFAULT_PHONE_COUNTRY): boolean {
   if (!digits) return false;
+  // tsx loads libphonenumber-js/max via CJS and can break metadata; keep NANP usable.
+  if ((country === "US" || country === "CA") && isValidNanpNational(digits)) return true;
   try {
     return isValidPhoneNumber(digits, country as never);
   } catch {

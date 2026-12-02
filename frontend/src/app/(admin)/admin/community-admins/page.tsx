@@ -21,7 +21,7 @@ import { AssignAdminCommunityModal } from "@/components/admin/assign-admin-commu
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { UserAvatar } from "@/components/admin/user-avatar";
 import { PhoneDisplay } from "@/components/admin/phone-display";
-import { DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile } from "@/components/admin/ui";
+import { DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { ProvisionUserModal } from "@/components/admin/provision-user-modal";
 import { EditCommunityAdminModal } from "@/components/admin/edit-community-admin-modal";
 import { ContextualActivityModal } from "@/components/admin/contextual-activity-modal";
@@ -430,7 +430,7 @@ export default function CommunityAdminsPage() {
                   communityAdminAllows(item, action);
 
                 return (
-                  <DtRow key={rowKey(item)} muted={lifecycle === "suspended" || lifecycle === "reassign"}>
+                  <DtRow key={rowKey(item)} muted={lifecycle === "suspended" || lifecycle === "reassign"} aria-label="View community admin" onClick={() => setViewing(item)}>
                     <DtCell first>
                       <div className="flex items-center gap-3">
                         <UserAvatar
@@ -476,7 +476,7 @@ export default function CommunityAdminsPage() {
                       <BillingStatusBadge billing={item.billing} />
                     </DtCell>
                     <DtCell nowrap muted>{relDate(item.created_at)}</DtCell>
-                    <DtCell last right>
+                    <DtActionsCell>
                       <AdminActionsMenu
                         disabled={busyId === item.id}
                         actions={[
@@ -541,7 +541,7 @@ export default function CommunityAdminsPage() {
                           },
                         ]}
                       />
-                    </DtCell>
+                    </DtActionsCell>
                   </DtRow>
                 );
               })}

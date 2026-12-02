@@ -4,7 +4,7 @@ import { ClearableInput } from "@/components/admin/clearable-field";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Activity, Calendar, Check, ChevronLeft, ChevronRight, Clock, Eye, Info, LogIn, Mail, Phone, Plus, RefreshCw, Shield, UserPlus, X } from "lucide-react";
-import { AdminBadge, DataTable, DtPagination, StatTile } from "@/components/admin/ui";
+import { ADMIN_INTERACTIVE_LIST_ITEM_CLASS, AdminBadge, DataTable, DtPagination, StatTile } from "@/components/admin/ui";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { UserAvatar } from "@/components/admin/user-avatar";
 import { MemberUnitsLabel } from "@/components/admin/member-units-label";
@@ -666,9 +666,19 @@ export default function GuestsPage() {
             return (
               <div
                 key={guest.id}
-                className={`flex flex-col gap-4 p-4 transition sm:flex-row sm:items-center sm:justify-between ${
-                  pending ? "bg-amber-50/40" : "hover:bg-slate-50/60"
+                role="button"
+                tabIndex={0}
+                aria-label={`View details for ${guest.guest_name}`}
+                className={`flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between ${ADMIN_INTERACTIVE_LIST_ITEM_CLASS} ${
+                  pending ? "bg-amber-50/40" : ""
                 }`}
+                onClick={() => void openView(guest)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    void openView(guest);
+                  }
+                }}
               >
                 <div className="flex min-w-0 flex-1 items-start gap-3">
                   <UserAvatar name={guest.guest_name} src={guest.guest_avatar_url} size={44} color={pending ? "#d97706" : "#1B4F8A"} />
@@ -697,7 +707,11 @@ export default function GuestsPage() {
                   </div>
                 </div>
 
-                <div className="flex shrink-0 flex-wrap items-center gap-2 sm:justify-end">
+                <div
+                  className="relative z-10 flex shrink-0 flex-wrap items-center gap-2 sm:justify-end"
+                  onClick={(event) => event.stopPropagation()}
+                  onKeyDown={(event) => event.stopPropagation()}
+                >
                   {pending && canDecide ? (
                     <>
                       <button

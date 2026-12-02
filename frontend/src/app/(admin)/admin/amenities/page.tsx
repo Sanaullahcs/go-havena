@@ -15,16 +15,7 @@ import {
 } from "@/components/admin/amenity-booking-track-modal";
 import { AmenityPaymentProofModal } from "@/components/property/amenity-payment-proof-modal";
 import { AmenityIcon } from "@/components/admin/amenity-icon";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { ThemedSelect } from "@/components/ui/themed-select";
 import { ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin/table-pagination";
 import { formatAmenityFeeLabel, formatBookingDisplayFee, getAmenityReviewMeta, getAmenityStatusMeta } from "@/lib/admin/amenity-display";
@@ -608,7 +599,7 @@ export default function AdminAmenitiesPage() {
               const busy = busyBookingId === booking.id;
               const canReview = booking.status === "pending";
               return (
-                <DtRow key={booking.id}>
+                <DtRow key={booking.id} aria-label="View booking details" onClick={() => setViewingBooking(booking)}>
                   <DtCell className="max-w-0 overflow-hidden">
                     <div className="flex min-w-0 items-center gap-3">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50">
@@ -648,7 +639,7 @@ export default function AdminAmenitiesPage() {
                   <DtCell>
                     <AdminBadge tone={status.tone}>{status.label}</AdminBadge>
                   </DtCell>
-                  <DtCell right>
+                  <DtActionsCell>
                     <AdminActionsMenu
                       disabled={busy}
                       actions={[
@@ -675,7 +666,7 @@ export default function AdminAmenitiesPage() {
                           : []),
                       ]}
                     />
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               );
             })}
@@ -745,7 +736,7 @@ export default function AdminAmenitiesPage() {
               const status = getAmenityStatusMeta(amenity.status);
               const review = getAmenityReviewMeta(amenity.review_status);
               return (
-                <DtRow key={amenity.id}>
+                <DtRow key={amenity.id} aria-label={`View ${amenity.name}`} onClick={() => setViewing(amenity)}>
                   <DtCell className="max-w-0 overflow-hidden">
                     <div className="flex min-w-0 items-center gap-3">
                       <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-50">
@@ -805,7 +796,7 @@ export default function AdminAmenitiesPage() {
                       </p>
                     </div>
                   </DtCell>
-                  <DtCell right>
+                  <DtActionsCell>
                     <AdminActionsMenu
                       actions={[
                         { label: "View", icon: "view", onClick: () => setViewing(amenity) },
@@ -889,7 +880,7 @@ export default function AdminAmenitiesPage() {
                           : []),
                       ]}
                     />
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               );
             })}

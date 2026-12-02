@@ -51,7 +51,7 @@ export const productCopy = {
     "Membership, notices, and activity live in one view, so the week is not rebuilt from email threads and group chats.",
   points: [
     { label: "Membership", detail: "Who belongs" },
-    { label: "Notices", detail: "What was sent" },
+    { label: "Notices", detail: "Event name and alerts" },
     { label: "Activity", detail: "What is happening" },
   ],
   cards: [

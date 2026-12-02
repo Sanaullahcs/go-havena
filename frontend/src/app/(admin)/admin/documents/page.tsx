@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { CharCount } from "@/components/admin/char-count";
 import { AgreementsPanel } from "@/components/admin/agreements-panel";
-import { AdminBadge, DataTable, DtPagination, StatTile } from "@/components/admin/ui";
+import { ADMIN_INTERACTIVE_ROW_CLASS, AdminBadge, DataTable, DtPagination, StatTile } from "@/components/admin/ui";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { ThemedDatePicker } from "@/components/ui/themed-date-picker";
 import { ThemedSelect } from "@/components/ui/themed-select";
@@ -913,7 +913,20 @@ export default function DocumentsPage() {
                   const fullySigned = requiredCount !== 0 && signedCount === requiredCount;
                   const partial = Boolean(doc.signature_required && signedCount !== 0 && signedCount !== requiredCount);
                   return (
-                  <tr key={doc.id} className="border-b border-slate-50 hover:bg-slate-50">
+                  <tr
+                    key={doc.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`View details for ${doc.title}`}
+                    className={ADMIN_INTERACTIVE_ROW_CLASS}
+                    onClick={() => void openView(doc)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        void openView(doc);
+                      }
+                    }}
+                  >
                     <td className="max-w-0 overflow-hidden py-3 pl-5 pr-4">
                       <div className="flex min-w-0 items-center gap-3">
                         <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ring-1 ${DOCUMENT_KIND_STYLE[kind]}`} aria-hidden>
@@ -938,7 +951,11 @@ export default function DocumentsPage() {
                       </AdminBadge>
                       {partial ? <p className="mt-1 text-[11px] text-slate-400">{signedCount} of {requiredCount} signed</p> : null}
                     </td>
-                    <td className="whitespace-nowrap py-3 pl-4 pr-5 text-right">
+                    <td
+                      className="relative z-10 whitespace-nowrap py-3 pl-4 pr-5 text-right"
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
                       <AdminActionsMenu
                         actions={[
                           { label: "View Details", icon: "view", onClick: () => void openView(doc) },

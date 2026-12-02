@@ -4,16 +4,7 @@ import { ClearableInput, ClearableTextarea } from "@/components/admin/clearable-
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { confirmAction, toastError, toastSuccess } from "@/lib/alert";
 import {
   approveCommunityRequest,
@@ -656,7 +647,11 @@ export default function CommunitiesPage() {
               />
               <tbody>
                 {requests.map((item) => (
-                  <DtRow key={item.id}>
+                  <DtRow
+                    key={item.id}
+                    aria-label={`View details for ${item.name}`}
+                    onClick={() => openReview(item)}
+                  >
                     <DtCell first>
                       <p className="font-semibold text-slate-900">{item.name}</p>
                       <p className="mt-0.5 max-w-xs truncate text-xs text-slate-500">{item.address ?? "—"}</p>
@@ -677,7 +672,7 @@ export default function CommunitiesPage() {
                         {tab === "rejected" ? "Rejected" : "Pending"}
                       </AdminBadge>
                     </DtCell>
-                    <DtCell last right>
+                    <DtActionsCell>
                       <AdminActionsMenu
                         actions={tab === "rejected" ? [
                           { label: "View Details", icon: "view", tone: "primary", onClick: () => openReview(item) },
@@ -688,7 +683,7 @@ export default function CommunitiesPage() {
                           { label: "Adjust Feature Set", icon: "edit", onClick: () => setFeatureTarget({ id: item.id, name: item.name }) },
                         ]}
                       />
-                    </DtCell>
+                    </DtActionsCell>
                   </DtRow>
                 ))}
               </tbody>

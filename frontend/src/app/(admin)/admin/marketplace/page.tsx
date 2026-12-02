@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
-import { AdminBadge, StatTile, DataTable, DtTable, DtHead, DtRow, DtCell, DtPagination } from "@/components/admin/ui";
+import { AdminBadge, StatTile, DataTable, DtTable, DtHead, DtRow, DtCell, DtPagination, DtActionsCell } from "@/components/admin/ui";
 import { confirmAction, confirmDelete, toastSuccess, toastError } from "@/lib/alert";
 import {
   fetchListings, createListing, approveListing, rejectListing, deleteListing,
@@ -236,7 +236,7 @@ export default function MarketplacePage() {
               const catColor = CAT_COLOR[l.type?.toLowerCase()] ?? "#64748b";
               const busy = actionId === l.id;
               return (
-                <DtRow key={l.id} muted={l.status === "rejected" || l.status === "sold"}>
+                <DtRow key={l.id} muted={l.status === "rejected" || l.status === "sold"} aria-label={`View ${l.title}`} onClick={() => setViewing(l)}>
                   <DtCell first>
                     <p className="max-w-xs font-semibold text-slate-900 line-clamp-1">{l.title}</p>
                   </DtCell>
@@ -253,7 +253,7 @@ export default function MarketplacePage() {
                   <DtCell nowrap>
                     <AdminBadge tone={st.tone}>{st.label}</AdminBadge>
                   </DtCell>
-                  <DtCell last right>
+                  <DtActionsCell>
                     <AdminActionsMenu
                       disabled={busy}
                       actions={[
@@ -291,7 +291,7 @@ export default function MarketplacePage() {
                         },
                       ]}
                     />
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               );
             })}
