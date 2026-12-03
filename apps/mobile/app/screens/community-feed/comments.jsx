@@ -591,6 +591,7 @@ export default function FeedCommentsScreen() {
             <View style={styles.composer}>
               <UserAvatar
                 source={profileFields.avatarUrl}
+                userId={currentUser?.id}
                 name={profileFields.displayName}
                 size={sw(32)}
               />

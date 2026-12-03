@@ -20,6 +20,8 @@ use Throwable;
 
 class LifecycleMailService
 {
+    /** True while a deferred send is running, so it is not deferred again. */
+    private bool $deliveringNow = false;
     public function communityAdminSignedUp(User $user): void
     {
         $this->sendOnce(
@@ -517,6 +519,31 @@ class LifecycleMailService
             return false;
         }
 
+        // SMTP to mail.gohavena.com can sit for longer than the web client waits.
+        // Finish the approval or rejection first, then try the email.
+        if ($this->shouldDeferDelivery()) {
+            dispatch(function () use ($type, $contextKey, $email, $mail, $throwOnFailure) {
+                $this->deliveringNow = true;
+                try {
+                    $this->sendOnce($type, $contextKey, $email, $mail, $throwOnFailure);
+                } finally {
+                    $this->deliveringNow = false;
+                }
+            })->afterResponse();
+
+            return true;
+        }
+
+        if (! $this->transportCanDeliver()) {
+            Log::warning('Transactional email skipped because SMTP is not configured', [
+                'type' => $type,
+                'email' => $email,
+                'environment' => app()->environment(),
+            ]);
+
+            return false;
+        }
+
         try {
             $alreadySent = TransactionalEmailSend::query()
                 ->where('mail_type', $type)
@@ -571,6 +598,24 @@ class LifecycleMailService
         }
 
         return true;
+    }
+
+    private function shouldDeferDelivery(): bool
+    {
+        return ! $this->deliveringNow
+            && ! app()->runningUnitTests()
+            && ! app()->runningInConsole();
+    }
+
+    /** An SMTP host with an empty password cannot deliver, and connecting hangs the request. */
+    private function transportCanDeliver(): bool
+    {
+        $mailer = (string) config('mail.default', 'log');
+        if ($mailer !== 'smtp' || app()->environment('production')) {
+            return true;
+        }
+
+        return trim((string) config('mail.mailers.smtp.password')) !== '';
     }
 
     private function greeting(User $user): string

@@ -23,6 +23,12 @@ export interface Member {
     unit_number: string;
     association_status: string;
     is_billing_contact: boolean;
+    billing_contact?: { id?: number | null; name?: string | null } | null;
+    landlord_review?: {
+      status?: "pending" | "approved" | "rejected" | string | null;
+      rejection_reason?: string | null;
+      landlord_user_id?: number | null;
+    } | null;
     occupancy?: "live_here" | "rented" | "vacant" | string | null;
     ownership_status?: string | null;
     residence_type?: string | null;

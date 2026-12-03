@@ -138,6 +138,7 @@ export default function LeaderBoard() {
               <View style={styles.positionMain}>
                 <UserAvatar
                   source={profileFields.avatarUrl}
+                  userId={profileFields.userId}
                   name={profileFields.displayName}
                   size={sw(52)}
                 />
@@ -215,6 +216,7 @@ export default function LeaderBoard() {
                         >
                           <UserAvatar
                             source={item.avatar}
+                            userId={item.id}
                             name={item.name}
                             size={avatarSize}
                           />
@@ -267,6 +269,7 @@ export default function LeaderBoard() {
 
                         <UserAvatar
                           source={entry.avatar_url}
+                          userId={entry.user_id}
                           name={entry.name}
                           size={sw(40)}
                         />

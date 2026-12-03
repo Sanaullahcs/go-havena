@@ -116,11 +116,11 @@ export function useOtpResendLimit(
       return undefined;
     }
 
-    const timer = setInterval(() => {
+    const timer = setTimeout(() => {
       setSecondsLeft((current) => (current > 0 ? current - 1 : 0));
     }, 1000);
 
-    return () => clearInterval(timer);
+    return () => clearTimeout(timer);
   }, [secondsLeft, limits.locked, limits.lockType]);
 
   const isResendLimitLockActive = isResendLimitLock(limits);

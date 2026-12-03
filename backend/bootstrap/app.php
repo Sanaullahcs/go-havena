@@ -39,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'system.admin'    => \App\Http\Middleware\EnsureSystemAdmin::class,
             'community.admin' => \App\Http\Middleware\EnsureCommunityAdmin::class,
+            'landlord.portal' => \App\Http\Middleware\EnsureLandlordPortal::class,
             'guest.access'    => \App\Http\Middleware\EnsureGuestAccessValid::class,
             'account.access'  => \App\Http\Middleware\EnsureAccountAccessValid::class,
             'resident.feature'=> \App\Http\Middleware\EnsureResidentFeature::class,

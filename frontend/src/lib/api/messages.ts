@@ -88,13 +88,13 @@ export async function startConversation(recipientId: number, message?: string): 
   return res.data?.data?.conversation_id;
 }
 
-export async function fetchMessageableMembers(search = ""): Promise<CommunityMember[]> {
+export async function fetchMessageableMembers(search = "", limit = 50): Promise<CommunityMember[]> {
   const communityId = getAdminCommunityId();
   const res = await api.get("/v1/community-members", {
     params: {
       ...(communityId ? { community_id: communityId } : {}),
       ...(search.trim() ? { search: search.trim() } : {}),
-      limit: 50,
+      limit,
     },
     headers: communityId ? { "X-Community-Id": String(communityId) } : undefined,
   });

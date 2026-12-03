@@ -223,6 +223,7 @@ export function FeedCommentBubble({
       <Pressable onPress={onProfile} hitSlop={6} disabled={!onProfile}>
         <UserAvatar
           source={comment.user?.avatar}
+          userId={comment.user?.id ?? comment.user_id}
           name={authorName}
           size={sw(indentLevel > 0 ? 28 : 36)}
         />

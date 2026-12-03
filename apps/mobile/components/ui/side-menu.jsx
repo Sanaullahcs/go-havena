@@ -50,6 +50,7 @@ import { fetchMyFamily } from "../../services/family-api";
 import { SidebarWellnessHubSkeleton } from "./skeleton-loader";
 import { dismissImageSourcePicker } from "../../providers/image-source-picker-provider";
 import { rnShadow } from "../../utils/shadow";
+import { hasLandlordDashboardAccess } from "../../utils/unit-places";
 
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
@@ -159,6 +160,13 @@ function menuKeyFromPath(pathname, params) {
   if (path.includes("notices")) return "updates";
   if (path.includes("my-community")) return "communities";
   if (path.includes("my-units") || path.includes("admin-units")) return "units";
+  if (path.includes("landlord")) return "landlord";
+  if (
+    (path === "/community" || path.endsWith("/community") || path.includes("/(tabs)/community")) &&
+    !path.includes("my-community")
+  ) {
+    return "community";
+  }
   if (path.includes("my-family")) return "family";
   if (path.includes("invite-guest")) return "invite";
   if (path.includes("guest-approvals")) return "approvals";
@@ -181,7 +189,7 @@ function menuKeyFromPath(pathname, params) {
 }
 
 function groupKeyForMenu(menuKey) {
-  if (["feed", "updates", "communities", "units"].includes(menuKey)) return "community";
+  if (["community", "feed", "updates", "communities", "units", "landlord"].includes(menuKey)) return "community";
   if (["family", "invite", "approvals"].includes(menuKey)) return "people";
   if (
     ["service-hub", "amenities", "bookings", "deals", "bills", "available-services", "complaints"].includes(menuKey)
@@ -360,6 +368,11 @@ function SideMenuPanel({ visible, onClose }) {
   const [wellnessHubLoading, setWellnessHubLoading] = useState(initialWellnessCategories.length === 0);
   const wellnessHubRef = useRef(initialWellnessCategories);
   const [familyPendingCount, setFamilyPendingCount] = useState(0);
+  const landlordEligible =
+    Boolean(user) &&
+    !isGuestUser(user) &&
+    !isCommunityAdmin(user) &&
+    hasLandlordDashboardAccess(user);
 
   const applyWellnessCategories = useCallback((categories) => {
     const next = categories ?? [];
@@ -396,6 +409,12 @@ function SideMenuPanel({ visible, onClose }) {
     });
 
     const community = [
+      user && !isGuestUser(user) && !isCommunityAdmin(user)
+        ? item("units", "grid", "nav.myUnits", "/screens/my-units")
+        : null,
+      landlordEligible
+        ? item("landlord", "layers", "nav.landlord", "/screens/landlord")
+        : null,
       isResidentFeatureEnabled(user, "feed")
         ? item("feed", "message-square", "nav.communityFeed", "/screens/community-feed")
         : null,
@@ -412,12 +431,6 @@ function SideMenuPanel({ visible, onClose }) {
             "/screens/my-community",
             Number(user?.pending_invitation_count) || 0,
           )
-        : null,
-      user && !isGuestUser(user) && !isCommunityAdmin(user)
-        ? item("units", "grid", "nav.myUnits", "/screens/my-units")
-        : null,
-      user && !isGuestUser(user) && !isCommunityAdmin(user)
-        ? item("landlord", "layers", "nav.landlord", "/screens/landlord")
         : null,
     ].filter(Boolean);
 
@@ -529,7 +542,7 @@ function SideMenuPanel({ visible, onClose }) {
           }
         : null,
     ].filter(Boolean);
-  }, [user, familyPendingCount, wellnessHub, wellnessHubLoading]);
+  }, [user, familyPendingCount, wellnessHub, wellnessHubLoading, landlordEligible]);
 
   const placeLine = [profile.communityName, unitLabel].filter(Boolean).join(" - ");
 

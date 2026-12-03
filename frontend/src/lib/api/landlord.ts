@@ -3,8 +3,10 @@ import api from "./client";
 export type LandlordOccupancy = "live_here" | "rented" | "vacant";
 
 export type LandlordAccess = {
+  community_id?: number;
   resident: boolean;
   landlord_dashboard: boolean;
+  owner_occupied_only?: boolean;
   owner_only: boolean;
   landlord_enabled: boolean;
   primary_residence_unit_id: number | null;
@@ -21,16 +23,32 @@ export type LandlordAccess = {
   }>;
 };
 
+export type LandlordBillItem = {
+  id: number;
+  title: string;
+  amount: string;
+  due_date?: string | null;
+  status: string;
+  billing_period?: string | null;
+  description?: string | null;
+  payment_date?: string | null;
+};
+
 export type LandlordBillStatus = {
   label: string;
   status: string | null;
   detail: string | null;
+  outstanding_count?: number;
+  outstanding_amount?: string;
+  bills?: LandlordBillItem[];
+  generated_bills?: LandlordBillItem[];
 };
 
 export type LandlordPortfolioUnit = {
   unit_id: number;
   unit_number: string;
-  occupancy: LandlordOccupancy;
+  occupancy: LandlordOccupancy | "billing_contact";
+  unit_role?: "owner" | "tenant" | "billing_contact";
   landlord_can_pay_bills?: boolean;
   landlord_bill_status_only?: boolean;
   resident_count?: number;
@@ -41,7 +59,7 @@ export type LandlordPortfolioUnit = {
     status?: string;
     is_billing_contact?: boolean;
   }>;
-  billing_contact?: { id: number; name?: string | null } | null;
+  billing_contact?: { id: number; name?: string | null; email?: string | null } | null;
   is_billing_contact?: boolean;
   outgoing_billing_transfer?: {
     id: number;
@@ -67,6 +85,14 @@ export type LandlordDashboardStats = {
   rented_units: number;
   vacant_units: number;
   self_occupied_units: number;
+  billing_contact_unit_count?: number;
+  billing_contact_unit_numbers?: string[];
+  billing_summary?: {
+    total_bills: number;
+    paid_bills: number;
+    pending_bills: number;
+    outstanding_amount: string;
+  };
   tenant_status: {
     is_also_tenant: boolean;
     summary: string;
@@ -87,6 +113,8 @@ export type LandlordPortfolioPayload = {
     created_at: string;
   }>;
   owned_units?: LandlordPortfolioUnit[];
+  tenant_units?: LandlordPortfolioUnit[];
+  billing_units?: LandlordPortfolioUnit[];
   landlord_units: LandlordPortfolioUnit[];
   advisory_reviews?: Array<{
     id: number;
@@ -185,6 +213,49 @@ export async function rejectBillingContactTransfer(id: number, reason?: string) 
 export async function decideLandlordAdvisory(id: number, status: "approved" | "rejected", reason?: string) {
   const { data } = await api.post(`/v1/landlord/advisory-reviews/${id}`, { status, reason });
   return data;
+}
+
+export type LandlordTenantRequestStatus = "pending" | "approved" | "rejected";
+
+export type LandlordTenantRequest = {
+  id: number;
+  unit_id: number;
+  subject_user_id: number;
+  status: LandlordTenantRequestStatus | string;
+  created_at: string;
+  reviewed_at?: string | null;
+  unit_number: string;
+  email: string;
+  display_name: string | null;
+  resident_status?: string | null;
+  rejection_reason?: string | null;
+  admin_invited?: boolean;
+};
+
+export type LandlordTenantRequestSummary = {
+  total: number;
+  pending: number;
+  approved: number;
+  rejected: number;
+};
+
+export async function fetchLandlordTenantRequests(communityId?: number): Promise<{
+  requests: LandlordTenantRequest[];
+  summary: LandlordTenantRequestSummary;
+}> {
+  const { data } = await api.get("/v1/landlord/advisory-reviews", {
+    params: communityId ? { community_id: communityId } : undefined,
+  });
+  const summary = (data.meta ?? {}) as Partial<LandlordTenantRequestSummary>;
+  return {
+    requests: (data.data ?? []) as LandlordTenantRequest[],
+    summary: {
+      total: summary.total ?? 0,
+      pending: summary.pending ?? 0,
+      approved: summary.approved ?? 0,
+      rejected: summary.rejected ?? 0,
+    },
+  };
 }
 
 export async function setPrimaryResidence(unitId: number, communityId?: number) {

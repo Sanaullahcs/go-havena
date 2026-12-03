@@ -1,30 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   OTP_RESEND_LOCK_SECONDS,
+  otpCooldownUserMessage,
   otpResendLockUserMessage,
+  otpVerifyLockUserMessage,
+  type OtpLockBannerKind,
 } from "@/lib/auth/otp-config";
-import { normalizeOtpRateLimit } from "@/lib/auth/otp-rate-limit";
 import { ApiError } from "@/lib/api/client";
+import {
+  otpRequestLockKind,
+  resolveOtpRequestLockSeconds,
+} from "@/lib/auth/otp-send-errors";
 
-/** Resolve remaining lock seconds from an OTP resend-lock API error. */
+/** @deprecated use resolveOtpRequestLockSeconds */
 export function resolveOtpResendLockSeconds(err: unknown): number {
-  if (err instanceof ApiError) {
-    const limits = normalizeOtpRateLimit(err.rateLimit);
-    if (limits.retryAfterSeconds > 0) return Math.ceil(limits.retryAfterSeconds);
-    const topLevel = Number(err.retryAfterSeconds ?? 0);
-    if (topLevel > 0) return Math.ceil(topLevel);
-  }
+  if (err instanceof ApiError) return resolveOtpRequestLockSeconds(err);
   return OTP_RESEND_LOCK_SECONDS;
 }
 
 /**
- * Live banner countdown for OTP_RESEND_LOCKED — same MM:SS style as mobile.
+ * Live banner countdown for OTP rate limits (cooldown / resend lock / verify lock).
  * `lockMessage` updates every second while locked; null when not locked.
  */
 export function useOtpResendLockMessage() {
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [lockKind, setLockKind] = useState<OtpLockBannerKind | null>(null);
 
   useEffect(() => {
     if (secondsLeft <= 0) return undefined;
@@ -34,29 +36,44 @@ export function useOtpResendLockMessage() {
     return () => window.clearTimeout(timer);
   }, [secondsLeft]);
 
-  const startResendLock = useCallback((seconds?: number | null) => {
-    const next = Math.max(
-      0,
-      Math.ceil(Number(seconds) > 0 ? Number(seconds) : OTP_RESEND_LOCK_SECONDS),
-    );
-    setSecondsLeft(next);
-  }, []);
+  const startResendLock = useCallback(
+    (seconds?: number | null, kind: OtpLockBannerKind = "resend_limit") => {
+      const next = Math.max(
+        0,
+        Math.ceil(Number(seconds) > 0 ? Number(seconds) : OTP_RESEND_LOCK_SECONDS),
+      );
+      setLockKind(kind);
+      setSecondsLeft(next);
+    },
+    [],
+  );
 
   const clearResendLock = useCallback(() => {
     setSecondsLeft(0);
+    setLockKind(null);
   }, []);
 
   const startResendLockFromError = useCallback(
     (err: unknown) => {
-      startResendLock(resolveOtpResendLockSeconds(err));
+      if (!(err instanceof ApiError)) return;
+      const kind = otpRequestLockKind(err.code);
+      startResendLock(resolveOtpRequestLockSeconds(err), kind);
     },
     [startResendLock],
   );
 
+  const lockMessage = useMemo(() => {
+    if (secondsLeft <= 0) return null;
+    const kind = lockKind ?? "cooldown";
+    if (kind === "resend_limit") return otpResendLockUserMessage(secondsLeft);
+    if (kind === "security") return otpVerifyLockUserMessage(secondsLeft);
+    return otpCooldownUserMessage(secondsLeft);
+  }, [secondsLeft, lockKind]);
+
   return {
     secondsLeft,
     isResendLocked: secondsLeft > 0,
-    lockMessage: secondsLeft > 0 ? otpResendLockUserMessage(secondsLeft) : null,
+    lockMessage,
     startResendLock,
     startResendLockFromError,
     clearResendLock,

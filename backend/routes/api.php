@@ -178,14 +178,16 @@ Route::prefix('v1')->group(function () {
         Route::post('/communities/{id}/join',      [CommunityController::class, 'join']);
         Route::get('/communities/{id}/units',      [UnitController::class, 'communityIndex'])->whereNumber('id');
         Route::post('/communities/{id}/units',     [UnitController::class, 'communityStore'])->whereNumber('id');
-        Route::get('/landlord/access',             [LandlordAccessController::class, 'show']);
-        Route::get('/landlord/portfolio',          [LandlordController::class, 'portfolio']);
-        Route::post('/landlord/enable',            [LandlordController::class, 'enable']);
-        Route::post('/landlord/ownership-claims',  [LandlordController::class, 'claimOwnership']);
-        Route::patch('/landlord/ownerships/{id}/occupancy', [LandlordController::class, 'updateOccupancy'])->whereNumber('id');
-        Route::get('/landlord/advisory-reviews',   [LandlordController::class, 'advisoryIndex']);
-        Route::post('/landlord/advisory-reviews/{id}', [LandlordController::class, 'advisoryDecide'])->whereNumber('id');
-        Route::put('/landlord/primary-residence',  [LandlordController::class, 'setPrimaryResidence']);
+        Route::middleware('landlord.portal')->group(function () {
+            Route::get('/landlord/access',             [LandlordAccessController::class, 'show']);
+            Route::get('/landlord/portfolio',          [LandlordController::class, 'portfolio']);
+            Route::post('/landlord/enable',            [LandlordController::class, 'enable']);
+            Route::post('/landlord/ownership-claims',  [LandlordController::class, 'claimOwnership']);
+            Route::patch('/landlord/ownerships/{id}/occupancy', [LandlordController::class, 'updateOccupancy'])->whereNumber('id');
+            Route::get('/landlord/advisory-reviews',   [LandlordController::class, 'advisoryIndex']);
+            Route::post('/landlord/advisory-reviews/{id}', [LandlordController::class, 'advisoryDecide'])->whereNumber('id');
+            Route::put('/landlord/primary-residence',  [LandlordController::class, 'setPrimaryResidence']);
+        });
         Route::get('/units/mine',                  [UnitController::class, 'mine']);
         Route::post('/units/mine/registration-packages', [UnitController::class, 'submitRegistrationPackage']);
         Route::post('/units/mine/onboarding-units', [UnitController::class, 'completeOnboardingUnits']);

@@ -20,8 +20,8 @@ const EMPTY_STATS = {
 export default function LandlordDashboardPage() {
   const { payload, loading, error, communities, selectedCommunityId, load } = useLandlordPortfolio();
 
-  if (loading) return <LandlordDashboardSkeleton />;
-  if (error) return <PageError message={error} onRetry={() => void load()} />;
+  if (loading && !payload) return <LandlordDashboardSkeleton />;
+  if (error && !payload) return <PageError message={error} onRetry={() => void load()} />;
 
   const communityName =
     communities.find((community) => community.id === selectedCommunityId)?.name ??

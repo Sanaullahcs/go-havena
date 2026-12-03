@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
 import { PageError } from "@/components/shared/page-states";
 import { ClaimUnitDialog, type ClaimUnitDraft } from "@/components/landlord/claim-unit-dialog";
 import { LandlordPropertiesSkeleton } from "@/components/landlord/landlord-properties-skeleton";
@@ -10,7 +11,9 @@ import {
   type PropertyRow,
 } from "@/components/landlord/landlord-properties-view";
 import { apiError, apiFieldErrors } from "@/lib/api/client";
-import { toastError, toastSuccess } from "@/lib/alert";
+import { confirmAction, toastError, toastSuccess } from "@/lib/alert";
+import { clearSession } from "@/lib/auth/session";
+import { setLandlordPortalLoginHint } from "@/lib/landlord-portal";
 import {
   cancelBillingContactTransfer,
   claimLandlordOwnership,
@@ -140,8 +143,24 @@ export default function LandlordPropertiesPage() {
     }
   }
 
+  const router = useRouter();
+
   async function changeOccupancy(ownershipId: number, next: LandlordOccupancy) {
-    await updateLandlordOccupancy(ownershipId, next, selectedCommunityId);
+    const result = await updateLandlordOccupancy(ownershipId, next, selectedCommunityId);
+    if (result?.landlord_access_revoked) {
+      await confirmAction({
+        title: "Landlord access ended",
+        text: "This was your last approved rented or vacant unit. You are no longer eligible for the Landlord Dashboard, so you will be signed out.",
+        confirmText: "Sign out",
+        cancelText: "OK",
+        icon: "info",
+        color: "amber",
+      });
+      setLandlordPortalLoginHint(false);
+      clearSession();
+      router.replace("/login");
+      return;
+    }
     toastSuccess("Unit status updated.");
     await load();
   }

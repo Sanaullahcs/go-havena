@@ -367,6 +367,88 @@ export function toastWarning(msg: string, detail?: string) {
   return fireToast("warning", msg, detail);
 }
 
+const DASHBOARD_INELIGIBLE_MESSAGE =
+  "You are not a Community Admin or an eligible Landlord. Please log in through the mobile app as a Resident.";
+
+/** Sign-in gate for residents and landlords without a rented or vacant unit. */
+export async function showDashboardIneligibleAlert(message?: string) {
+  const copy = escapeAlertHtml(message?.trim() || DASHBOARD_INELIGIBLE_MESSAGE);
+
+  return nl.fire({
+    width: 420,
+    html: `
+      <div class="nl-pass">
+        <div class="nl-pass-sky" aria-hidden="true">
+          <span class="nl-pass-moon"></span>
+          <span class="nl-pass-star nl-pass-star--a"></span>
+          <span class="nl-pass-star nl-pass-star--b"></span>
+          <span class="nl-pass-star nl-pass-star--c"></span>
+          <div class="nl-pass-skyline">
+            <span style="height:46px"></span>
+            <span style="height:72px"><i></i><i></i><i class="lit"></i><i></i><i class="lit"></i><i></i></span>
+            <span style="height:58px"><i class="lit"></i><i></i><i></i><i class="lit"></i></span>
+            <span style="height:88px"><i></i><i class="lit"></i><i></i><i class="lit"></i><i></i><i></i><i class="lit"></i><i></i></span>
+            <span style="height:40px"></span>
+          </div>
+          <div class="nl-pass-phone">
+            <span class="nl-pass-notch"></span>
+            <span class="nl-pass-screen">
+              <span></span><span></span><span></span><span></span>
+            </span>
+            <span class="nl-pass-key">
+              <svg viewBox="0 0 24 24" width="14" height="14" fill="none">
+                <circle cx="8" cy="8" r="3.2" stroke="currentColor" stroke-width="1.8"/>
+                <path d="M10.4 10.4 20 20M16 16l2 2M14.2 14.2l2 2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </span>
+          </div>
+        </div>
+        <div class="nl-pass-body">
+          <p class="nl-pass-kicker">Resident account</p>
+          <h2 class="nl-pass-title">Your door is in the app</h2>
+          <p class="nl-pass-copy">${copy}</p>
+          <div class="nl-pass-routes">
+            <div class="nl-pass-route nl-pass-route--app">
+              <span class="nl-pass-route-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+                  <rect x="7" y="2.5" width="10" height="19" rx="2.2" stroke="currentColor" stroke-width="1.7"/>
+                  <path d="M11 18.5h2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong>Open the app</strong>
+                <span>Residents sign in on mobile</span>
+              </div>
+            </div>
+            <div class="nl-pass-route">
+              <span class="nl-pass-route-mark" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="none">
+                  <path d="M4 20V9.5L12 4l8 5.5V20" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                  <path d="M9 20v-6h6v6" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/>
+                </svg>
+              </span>
+              <div>
+                <strong>This dashboard</strong>
+                <span>Admins, and landlords with a rented or vacant unit</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `,
+    confirmButtonText: labeledButton(ICO_CHECK, "Back to sign in"),
+    showCancelButton: false,
+    showDenyButton: false,
+    customClass: {
+      popup: "nl-swal-popup nl-swal-popup--gate",
+      title: "nl-swal-title nl-swal-title--gate",
+      htmlContainer: "nl-swal-body nl-swal-body--gate",
+      confirmButton: "nl-swal-confirm nl-swal-confirm--teal",
+      actions: "nl-swal-actions nl-swal-actions--gate",
+    },
+  });
+}
+
 export async function alertError(title: string, message: string) {
   return nl.fire({
     icon: "error",

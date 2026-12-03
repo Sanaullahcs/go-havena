@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Image, Text, TouchableOpacity, View, StyleSheet } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
@@ -53,6 +53,13 @@ function ProofUploadBox({ label, file, error, onPick, required = true }) {
 /**
  * Multi-unit onboarding block: each unit has number, residence type, and two proofs.
  */
+function normalizeUnitNumber(value) {
+  return String(value ?? "")
+    .trim()
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
 function isBlankUnit(entry) {
   return (
     !entry?.locked &&
@@ -81,6 +88,59 @@ export default function UnitEntriesSection({
   const cardRefs = useRef({});
   const pendingScrollKey = useRef(null);
   const addingRef = useRef(false);
+  const entriesRef = useRef(entries);
+  const loadUnitsRef = useRef(loadUnits);
+  const onChangeRef = useRef(onChange);
+  const [ownerByUnit, setOwnerByUnit] = useState({});
+  entriesRef.current = entries;
+  loadUnitsRef.current = loadUnits;
+  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const rows = await loadUnitsRef.current?.();
+        if (cancelled || !Array.isArray(rows)) return;
+        const next = {};
+        for (const row of rows) {
+          const key = normalizeUnitNumber(row?.unit_number);
+          if (key) next[key] = Boolean(row.has_homeowner);
+        }
+        setOwnerByUnit(next);
+      } catch {
+        // The picker reports its own load error when opened.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const unitSignature = entries
+    .map((entry) => `${entry.key}|${entry.unit_number}|${entry.residence_type}|${entry.has_homeowner ? 1 : 0}`)
+    .join(";");
+
+  useEffect(() => {
+    const current = entriesRef.current;
+    let changed = false;
+    const next = current.map((entry) => {
+      const key = normalizeUnitNumber(entry.unit_number);
+      const taken = key ? Boolean(ownerByUnit[key]) : false;
+      const residence = String(entry.residence_type ?? "");
+      const alreadySettled =
+        Boolean(entry.has_homeowner) === taken &&
+        (!taken || (residence !== "" && residence !== "homeowner"));
+      if (alreadySettled) return entry;
+      changed = true;
+      return {
+        ...entry,
+        has_homeowner: taken,
+        ...(taken ? { residence_type: "tenant", occupancy: "" } : {}),
+      };
+    });
+    if (changed) onChangeRef.current?.(next);
+  }, [ownerByUnit, unitSignature]);
 
   function scrollToEntry(key) {
     const card = cardRefs.current[key];
@@ -218,6 +278,16 @@ export default function UnitEntriesSection({
               unitMax={unitMax}
               error={errors[`${prefix}_number`]}
               onBlur={() => onTouchField?.(`${prefix}_number`)}
+              onSelectUnit={(unit) => {
+                const taken = Boolean(unit?.has_homeowner);
+                onTouchField?.(`${prefix}_number`);
+                updateEntry(index, {
+                  unit_number: String(unit?.unit_number ?? ""),
+                  is_new_unit: entry.locked ? entry.is_new_unit : false,
+                  has_homeowner: taken,
+                  ...(taken ? { residence_type: "tenant", occupancy: "" } : {}),
+                });
+              }}
               onChange={(text) =>
                 updateEntry(index, {
                   unit_number: text,
@@ -242,14 +312,25 @@ export default function UnitEntriesSection({
             <View style={styles.residenceRow}>
               {["homeowner", "tenant"].map((type) => {
                 const active = entry.residence_type === type;
+                const homeownerLocked = type === "homeowner" && Boolean(entry.has_homeowner);
                 return (
                   <TouchableOpacity
                     key={type}
-                    activeOpacity={0.85}
-                    style={[styles.typeCard, active && styles.typeCardActive]}
+                    activeOpacity={homeownerLocked ? 1 : 0.85}
+                    disabled={homeownerLocked}
+                    accessibilityState={{ disabled: homeownerLocked }}
+                    style={[
+                      styles.typeCard,
+                      active && styles.typeCardActive,
+                      homeownerLocked && styles.typeCardDisabled,
+                    ]}
                     onPress={() => {
+                      if (homeownerLocked) return;
                       onTouchField?.(`${prefix}_residence`);
-                      updateEntry(index, { residence_type: type });
+                      updateEntry(index, {
+                        residence_type: type,
+                        ...(type === "tenant" ? { occupancy: "" } : {}),
+                      });
                     }}
                   >
                     <Ionicons
@@ -261,12 +342,19 @@ export default function UnitEntriesSection({
                       {type === "homeowner" ? t("onboarding.homeowner") : t("onboarding.tenant")}
                     </Text>
                     <Text style={styles.typeSub}>
-                      {type === "homeowner" ? t("onboarding.iOwnUnit") : t("onboarding.iRentUnit")}
+                      {homeownerLocked
+                        ? t("onboarding.homeownerTakenShort")
+                        : type === "homeowner"
+                          ? t("onboarding.iOwnUnit")
+                          : t("onboarding.iRentUnit")}
                     </Text>
                   </TouchableOpacity>
                 );
               })}
             </View>
+            {entry.has_homeowner ? (
+              <Text style={styles.helper}>{t("onboarding.homeownerTaken")}</Text>
+            ) : null}
             {errors[`${prefix}_residence`] ? (
               <Text style={styles.errorText}>{errors[`${prefix}_residence`]}</Text>
             ) : null}
@@ -390,6 +478,9 @@ const styles = StyleSheet.create({
   typeCardActive: {
     borderColor: T.teal,
     backgroundColor: "#F0FDFA",
+  },
+  typeCardDisabled: {
+    opacity: 0.45,
   },
   typeTitle: {
     fontFamily: Fonts.semiBold,

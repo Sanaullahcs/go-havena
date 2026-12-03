@@ -228,7 +228,8 @@ console.log("\nInvite member validation");
 {
   const emptyPhone = emptyPhoneField();
   const empty = validateInviteMemberForm({ name: "", email: "", unit: "" }, emptyPhone);
-  assertHasError(empty, "name", "requires name");
+  assertHasError(empty, "firstName", "requires first name");
+  assertHasError(empty, "lastName", "requires last name");
   assertHasError(empty, "email", "requires email");
   assertHasError(empty, "phone", "requires phone");
   assertHasError(empty, "unit", "requires unit");
@@ -247,10 +248,10 @@ console.log("\nInvite member validation");
   assert(longUnit.unit === INVITE_MEMBER_UNIT_RULE_MESSAGE, "unit length uses rule message");
 
   const badName = validateInviteMemberForm(
-    { name: "Jane2", email: "jane@example.com", unit: "B-12" },
+    { name: "", firstName: "Jane2", lastName: "Doe", email: "jane@example.com", unit: "B-12" },
     { country: "US", digits: "4155552671", e164: "+14155552671", valid: true },
   );
-  assert(badName.name === INVITE_MEMBER_NAME_RULE_MESSAGE, "rejects numbers in name");
+  assert(badName.firstName === "First name can only contain letters, spaces, and full stops.", "rejects numbers in first name");
 
   const badUnitChars = validateInviteMemberForm(
     { name: "Jane Doe", email: "jane@example.com", unit: "B21+[" },

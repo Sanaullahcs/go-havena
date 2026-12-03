@@ -107,6 +107,8 @@ class UserResource extends JsonResource
                 + app(\App\Services\CommunityStaffService::class)->pendingInvitationCount($this->resource),
             'invited_by_admin' => OnboardingContext::invitedByAdmin($this->resource),
             'resident_features' => $this->residentFeaturesPayload(),
+            'landlord_access' => app(\App\Services\Landlord\LandlordAccessService::class)
+                ->activeCommunitySummary($this->resource),
             ...\App\Services\UserActingContextService::payload($this->resource),
         ];
     }

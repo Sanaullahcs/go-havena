@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\CommunityBillingService;
 use App\Services\Landlord\UnitOwnershipService;
 use App\Services\UnitAssignmentService;
+use App\Services\UnitRegistrationPackageService;
 use App\Support\Landlord\UnitOwnershipOccupancy;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -20,7 +21,7 @@ class LandlordAccessTest extends TestCase
     use RefreshDatabase;
 
     /** @return array{community: Community, admin: User, units: UnitAssignmentService} */
-    private function seedCommunity(): array
+    private function seedCommunity(string $name = 'Landlord Tower'): array
     {
         $region = Region::query()->create([
             'title' => 'Landlord Region',
@@ -32,7 +33,7 @@ class LandlordAccessTest extends TestCase
         ]);
 
         $community = Community::query()->create([
-            'name' => 'Landlord Tower',
+            'name' => $name,
             'region_id' => $region->id,
             'region' => $region->title,
             'status' => 'active',
@@ -163,7 +164,24 @@ class LandlordAccessTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.resident', true)
             ->assertJsonPath('data.landlord_dashboard', false)
+            ->assertJsonPath('data.landlord_enabled', false)
             ->assertJsonPath('data.owner_only', false);
+
+        $this->getJson('/api/v1/landlord/portfolio?community_id='.$community->id)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LANDLORD_NOT_ELIGIBLE');
+        $this->postJson('/api/v1/landlord/enable?community_id='.$community->id)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LANDLORD_NOT_ELIGIBLE');
+
+        $this->patchJson('/api/v1/landlord/ownerships/'.$ownershipId.'/occupancy?community_id='.$community->id, [
+            'occupancy' => UnitOwnershipOccupancy::RENTED,
+        ])->assertOk();
+
+        $this->getJson('/api/v1/landlord/access?community_id='.$community->id)
+            ->assertOk()
+            ->assertJsonPath('data.landlord_dashboard', true)
+            ->assertJsonPath('data.landlord_unit_count', 1);
     }
 
     public function test_use_case_3_live_in_one_unit_landlord_on_rented_other(): void
@@ -408,10 +426,19 @@ class LandlordAccessTest extends TestCase
         $ownershipId = (int) $claim->json('data.ownership_id');
         $this->assertGreaterThan(0, $ownershipId);
 
-        $this->getJson('/api/v1/landlord/portfolio?community_id='.$community->id)
+        $this->getJson('/api/v1/landlord/access?community_id='.$community->id)
             ->assertOk()
-            ->assertJsonPath('data.pending_claims.0.id', $ownershipId)
-            ->assertJsonPath('data.access.landlord_enabled', true);
+            ->assertJsonPath('data.landlord_dashboard', false)
+            ->assertJsonPath('data.landlord_enabled', false)
+            ->assertJsonPath('data.pending_ownership_count', 1);
+
+        $this->getJson('/api/v1/landlord/portfolio?community_id='.$community->id)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LANDLORD_NOT_ELIGIBLE');
+
+        $this->postJson('/api/v1/landlord/enable?community_id='.$community->id)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LANDLORD_NOT_ELIGIBLE');
 
         Sanctum::actingAs($admin);
         $this->getJson('/api/v1/admin/landlord-ownership-claims?status=pending')
@@ -426,6 +453,7 @@ class LandlordAccessTest extends TestCase
         $this->getJson('/api/v1/landlord/portfolio?community_id='.$community->id)
             ->assertOk()
             ->assertJsonPath('data.access.landlord_dashboard', true)
+            ->assertJsonPath('data.access.landlord_enabled', true)
             ->assertJsonPath('data.landlord_units.0.unit_number', '550')
             ->assertJsonPath('data.landlord_units.0.bill_status.detail', 'owner_pays')
             ->assertJsonPath('data.dashboard_stats.total_owned_units', 1)
@@ -479,6 +507,186 @@ class LandlordAccessTest extends TestCase
         );
     }
 
+    public function test_tenant_request_reaches_landlord_and_shows_on_the_member_unit(): void
+    {
+        ['community' => $community, 'admin' => $admin, 'units' => $units] = $this->seedCommunity();
+
+        $landlord = User::factory()->create(['role' => 'resident', 'status' => 'active', 'name' => 'Ahmad Landlord']);
+        DB::table('community_memberships')->insert([
+            'user_id' => $landlord->id,
+            'community_id' => $community->id,
+            'role' => 'member',
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $unit = $units->createUnit($community->id, '300');
+        $ownershipId = app(UnitOwnershipService::class)->claim(
+            $community->id,
+            (int) $unit->id,
+            $landlord->id,
+            UnitOwnershipOccupancy::RENTED,
+            'become_landlord',
+        );
+        $this->approveOwnership($ownershipId, $admin->id);
+
+        $tenant = User::factory()->create(['role' => 'resident', 'status' => 'active', 'name' => 'Resident One']);
+        DB::table('profiles')->insert([
+            'user_id' => $tenant->id,
+            'display_name' => 'Resident One',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('community_memberships')->insert([
+            'user_id' => $tenant->id,
+            'community_id' => $community->id,
+            'role' => 'member',
+            'status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        app(UnitRegistrationPackageService::class)->submitPackage($tenant->id, $community->id, 'initial', [[
+            'unit_number' => '300',
+            'is_new_unit' => false,
+            'residence_type' => 'tenant',
+            'utility_bill_url' => '/storage/proofs/utility-300.jpg',
+        ]]);
+
+        $reviewId = (int) DB::table('landlord_membership_reviews')
+            ->where('subject_user_id', $tenant->id)
+            ->where('unit_id', $unit->id)
+            ->value('id');
+        $this->assertGreaterThan(0, $reviewId);
+        $this->assertDatabaseHas('app_notifications', [
+            'user_id' => $landlord->id,
+            'title' => 'Tenant request',
+        ]);
+        $this->assertDatabaseHas('app_notifications', [
+            'user_id' => $admin->id,
+            'title' => 'Tenant request',
+        ]);
+
+        Sanctum::actingAs($landlord);
+        $this->getJson('/api/v1/landlord/advisory-reviews?community_id='.$community->id)
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('meta.pending', 1)
+            ->assertJsonPath('meta.approved', 0)
+            ->assertJsonPath('meta.rejected', 0)
+            ->assertJsonPath('data.0.display_name', 'Resident One')
+            ->assertJsonPath('data.0.unit_number', '300')
+            ->assertJsonPath('data.0.status', 'pending');
+
+        $this->postJson('/api/v1/landlord/advisory-reviews/'.$reviewId, [
+            'status' => 'rejected',
+        ])->assertStatus(422);
+
+        $this->postJson('/api/v1/landlord/advisory-reviews/'.$reviewId, [
+            'status' => 'rejected',
+            'reason' => 'Lease is missing',
+        ])->assertOk();
+
+        $this->getJson('/api/v1/landlord/advisory-reviews?community_id='.$community->id)
+            ->assertOk()
+            ->assertJsonPath('meta.pending', 0)
+            ->assertJsonPath('meta.rejected', 1)
+            ->assertJsonPath('data.0.status', 'rejected')
+            ->assertJsonPath('data.0.rejection_reason', 'Lease is missing');
+
+        Sanctum::actingAs($admin);
+        $detail = $this->getJson('/api/v1/admin/members/'.$tenant->id.'?community_id='.$community->id)
+            ->assertOk();
+        $row = collect($detail->json('data.units'))->firstWhere('unit_number', '300');
+        $this->assertNotNull($row);
+        $this->assertSame('Ahmad Landlord', $row['billing_contact']['name'] ?? null);
+        $this->assertSame('rejected', $row['landlord_review']['status'] ?? null);
+        $this->assertSame('Lease is missing', $row['landlord_review']['rejection_reason'] ?? null);
+    }
+
+    public function test_admin_invited_resident_is_approved_without_landlord_review(): void
+    {
+        ['community' => $community, 'admin' => $admin, 'units' => $units] = $this->seedCommunity();
+
+        $landlord = User::factory()->create(['role' => 'resident', 'status' => 'active']);
+        DB::table('community_memberships')->insert([
+            'user_id' => $landlord->id,
+            'community_id' => $community->id,
+            'role' => 'member',
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $unit = $units->createUnit($community->id, 'A-201');
+        $ownershipId = app(UnitOwnershipService::class)->claim(
+            $community->id,
+            (int) $unit->id,
+            $landlord->id,
+            UnitOwnershipOccupancy::RENTED,
+            'become_landlord',
+        );
+        $this->approveOwnership($ownershipId, $admin->id);
+
+        $tenant = User::factory()->create(['role' => 'resident', 'status' => 'active', 'name' => 'Resident Three']);
+        DB::table('profiles')->insert([
+            'user_id' => $tenant->id,
+            'display_name' => 'resident three',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $units->attachUserToUnit(
+            $community->id,
+            $tenant->id,
+            (int) $unit->id,
+            UnitAssignmentService::RESIDENT_PENDING,
+            'package',
+        );
+
+        $reviewId = (int) DB::table('landlord_membership_reviews')
+            ->where('subject_user_id', $tenant->id)
+            ->where('unit_id', $unit->id)
+            ->value('id');
+        $this->assertGreaterThan(0, $reviewId);
+        $this->assertSame('pending', DB::table('landlord_membership_reviews')->where('id', $reviewId)->value('status'));
+
+        $units->storeInviteUnitAssignments($community->id, $tenant->id, ['A-201']);
+
+        Sanctum::actingAs($landlord);
+        $this->getJson('/api/v1/landlord/advisory-reviews?community_id='.$community->id)
+            ->assertOk()
+            ->assertJsonPath('meta.pending', 0)
+            ->assertJsonPath('meta.approved', 1)
+            ->assertJsonPath('data.0.status', 'approved')
+            ->assertJsonPath('data.0.admin_invited', true)
+            ->assertJsonPath('data.0.unit_number', 'A-201');
+
+        $this->postJson('/api/v1/landlord/advisory-reviews/'.$reviewId, [
+            'status' => 'rejected',
+            'reason' => 'Not my tenant',
+        ])->assertStatus(422);
+
+        $this->assertSame('approved', DB::table('landlord_membership_reviews')->where('id', $reviewId)->value('status'));
+
+        $later = User::factory()->create(['role' => 'resident', 'status' => 'active', 'name' => 'Later Invite']);
+        $units->storeInviteUnitAssignments($community->id, $later->id, ['A-201']);
+        $before = DB::table('app_notifications')->where('user_id', $landlord->id)->where('title', 'Tenant request')->count();
+        $units->attachUserToUnit(
+            $community->id,
+            $later->id,
+            (int) $unit->id,
+            UnitAssignmentService::RESIDENT_PENDING,
+            'package',
+        );
+        $this->assertSame(
+            $before,
+            DB::table('app_notifications')->where('user_id', $landlord->id)->where('title', 'Tenant request')->count(),
+        );
+        $this->assertSame(
+            'approved',
+            DB::table('landlord_membership_reviews')->where('subject_user_id', $later->id)->value('status'),
+        );
+    }
+
     public function test_live_here_blocked_when_other_residents_exist(): void
     {
         ['community' => $community, 'admin' => $admin, 'units' => $units] = $this->seedCommunity();
@@ -506,6 +714,26 @@ class LandlordAccessTest extends TestCase
         $this->patchJson('/api/v1/landlord/ownerships/'.$ownershipId.'/occupancy', [
             'occupancy' => UnitOwnershipOccupancy::LIVE_HERE,
         ])->assertStatus(422);
+        $this->patchJson('/api/v1/landlord/ownerships/'.$ownershipId.'/occupancy', [
+            'occupancy' => UnitOwnershipOccupancy::VACANT,
+        ])->assertStatus(422);
+        $this->assertSame(UnitOwnershipOccupancy::RENTED, DB::table('unit_ownerships')->where('id', $ownershipId)->value('occupancy'));
+
+        $empty = $units->createUnit($community->id, '882');
+        $emptyOwnershipId = app(UnitOwnershipService::class)->claim(
+            $community->id,
+            (int) $empty->id,
+            $landlord->id,
+            UnitOwnershipOccupancy::RENTED,
+        );
+        $this->approveOwnership($emptyOwnershipId, $admin->id);
+        $this->patchJson('/api/v1/landlord/ownerships/'.$emptyOwnershipId.'/occupancy', [
+            'occupancy' => UnitOwnershipOccupancy::VACANT,
+        ])->assertStatus(422);
+        $this->patchJson('/api/v1/landlord/ownerships/'.$emptyOwnershipId.'/occupancy', [
+            'occupancy' => UnitOwnershipOccupancy::LIVE_HERE,
+        ])->assertStatus(422);
+        $this->assertSame(UnitOwnershipOccupancy::RENTED, DB::table('unit_ownerships')->where('id', $emptyOwnershipId)->value('occupancy'));
     }
 
     public function test_non_resident_owner_can_open_resident_feed(): void
@@ -882,6 +1110,93 @@ class LandlordAccessTest extends TestCase
         $this->assertSame($owner->id, (int) DB::table('units')->where('id', $unit->id)->value('billing_contact_user_id'));
     }
 
+    public function test_billing_contact_follows_vacant_move_out_and_existing_resident(): void
+    {
+        ['community' => $community, 'admin' => $admin, 'units' => $units] = $this->seedCommunity();
+        $owner = User::factory()->create(['role' => 'resident', 'status' => 'active', 'name' => 'Owner']);
+        DB::table('community_memberships')->insert([
+            'user_id' => $owner->id,
+            'community_id' => $community->id,
+            'role' => 'member',
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $owner->forceFill(['active_context_community_id' => $community->id])->save();
+
+        $vacant = $units->createUnit($community->id, 'V-1');
+        $vacantOwnershipId = app(UnitOwnershipService::class)->claim(
+            $community->id,
+            (int) $vacant->id,
+            $owner->id,
+            UnitOwnershipOccupancy::VACANT,
+            'become_landlord',
+            'https://example.test/vacant.pdf',
+        );
+        $this->approveOwnership($vacantOwnershipId, $admin->id);
+        $this->assertSame($owner->id, (int) DB::table('units')->where('id', $vacant->id)->value('billing_contact_user_id'));
+
+        $home = $units->createUnit($community->id, 'H-1');
+        $homeOwnershipId = app(UnitOwnershipService::class)->claim(
+            $community->id,
+            (int) $home->id,
+            $owner->id,
+            UnitOwnershipOccupancy::LIVE_HERE,
+        );
+        $this->approveOwnership($homeOwnershipId, $admin->id);
+        $units->assignUserToUnitNumber(
+            $community->id,
+            $owner->id,
+            'H-1',
+            false,
+            false,
+            UnitAssignmentService::RESIDENT_ACTIVE,
+            'landlord_ownership',
+        );
+        $units->transferBillingContact($community->id, (int) $home->id, $owner->id);
+
+        Sanctum::actingAs($owner);
+        $this->patchJson('/api/v1/landlord/ownerships/'.$homeOwnershipId.'/occupancy', [
+            'occupancy' => UnitOwnershipOccupancy::RENTED,
+        ])->assertOk();
+        $this->assertSame($owner->id, (int) DB::table('units')->where('id', $home->id)->value('billing_contact_user_id'));
+
+        $first = User::factory()->create(['role' => 'resident', 'status' => 'active', 'name' => 'First Resident']);
+        $second = User::factory()->create(['role' => 'resident', 'status' => 'active', 'name' => 'Second Resident']);
+        $this->approvedResident($first, $community, 'H-1', false);
+        $this->assertSame($first->id, (int) DB::table('units')->where('id', $home->id)->value('billing_contact_user_id'));
+        $this->approvedResident($second, $community, 'H-1', false);
+        $this->assertSame($first->id, (int) DB::table('units')->where('id', $home->id)->value('billing_contact_user_id'));
+
+        $occupied = $units->createUnit($community->id, 'R-9');
+        $sitting = User::factory()->create(['role' => 'resident', 'status' => 'active', 'name' => 'Sitting Resident']);
+        $this->approvedResident($sitting, $community, 'R-9', false);
+        $this->assertSame($sitting->id, (int) DB::table('units')->where('id', $occupied->id)->value('billing_contact_user_id'));
+
+        $claim = $this->postJson('/api/v1/landlord/ownership-claims?community_id='.$community->id, [
+            'unit_number' => 'R-9',
+            'is_new_unit' => false,
+            'occupancy' => UnitOwnershipOccupancy::RENTED,
+            'proof_url' => 'https://example.test/deed.pdf',
+        ])->assertCreated();
+        Sanctum::actingAs($admin);
+        $this->postJson('/api/v1/admin/landlord-ownership-claims/'.$claim->json('data.ownership_id').'/approve')->assertOk();
+        $this->assertSame($sitting->id, (int) DB::table('units')->where('id', $occupied->id)->value('billing_contact_user_id'));
+
+        Sanctum::actingAs($owner);
+        $portfolio = $this->getJson('/api/v1/landlord/portfolio?community_id='.$community->id)->assertOk();
+        $byNumber = collect($portfolio->json('data.owned_units'))->keyBy('unit_number');
+        $this->assertSame($owner->id, $byNumber['V-1']['billing_contact']['id'] ?? null);
+        $this->assertSame($first->id, $byNumber['H-1']['billing_contact']['id'] ?? null);
+        $this->assertSame($sitting->id, $byNumber['R-9']['billing_contact']['id'] ?? null);
+
+        Sanctum::actingAs($first);
+        $mine = $this->getJson('/api/v1/units/mine?community_id='.$community->id)->assertOk();
+        $homeRow = collect($mine->json('units'))->firstWhere('unit_number', 'H-1');
+        $this->assertSame($first->id, $homeRow['billing_contact']['id'] ?? null);
+        $this->assertTrue($homeRow['is_billing_contact'] ?? false);
+    }
+
     public function test_live_here_sets_owner_as_billing_contact_and_transfer_is_per_unit(): void
     {
         ['community' => $community, 'admin' => $admin, 'units' => $units] = $this->seedCommunity();
@@ -934,11 +1249,15 @@ class LandlordAccessTest extends TestCase
             'nominee_user_id' => $roommateB->id,
         ])->assertCreated()->json('data.id');
 
-        $portfolio = $this->getJson('/api/v1/landlord/portfolio?community_id='.$community->id)->assertOk()->json('data.owned_units');
-        $rowA = collect($portfolio)->firstWhere('unit_number', '775');
-        $rowB = collect($portfolio)->firstWhere('unit_number', '776');
-        $this->assertSame($requestA, $rowA['outgoing_billing_transfer']['id']);
-        $this->assertSame($requestB, $rowB['outgoing_billing_transfer']['id']);
+        $transfers = app(\App\Services\BillingContactTransferService::class);
+        $rowA = $transfers->outgoingFor((int) $unitA->id, $owner->id);
+        $rowB = $transfers->outgoingFor((int) $unitB->id, $owner->id);
+        $this->assertSame($requestA, $rowA['id'] ?? null);
+        $this->assertSame($requestB, $rowB['id'] ?? null);
+
+        $this->getJson('/api/v1/landlord/portfolio?community_id='.$community->id)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LANDLORD_NOT_ELIGIBLE');
 
         Sanctum::actingAs($roommateA);
         $this->patchJson('/api/v1/billing-contact-transfers/'.$requestA.'/accept')->assertOk();
@@ -957,7 +1276,7 @@ class LandlordAccessTest extends TestCase
         DB::table('units')->where('id', $unitB->id)->update(['billing_contact_user_id' => null]);
 
         Sanctum::actingAs($owner);
-        $this->getJson('/api/v1/landlord/portfolio?community_id='.$community->id)->assertOk();
+        $this->getJson('/api/v1/units/mine?community_id='.$community->id)->assertOk();
         $this->assertSame($owner->id, (int) DB::table('units')->where('id', $unitB->id)->value('billing_contact_user_id'));
         $this->assertDatabaseHas('unit_residents', [
             'unit_id' => $unitB->id,
@@ -1078,5 +1397,143 @@ class LandlordAccessTest extends TestCase
             'status' => 'active',
         ]);
         $this->assertSame('approved', DB::table('unit_ownerships')->where('id', $ownershipId)->value('status'));
+    }
+
+    public function test_landlord_access_does_not_carry_between_communities(): void
+    {
+        ['community' => $rentedCommunity, 'admin' => $rentedAdmin, 'units' => $rentedUnits] = $this->seedCommunity('Rented Community');
+        ['community' => $tenantCommunity] = $this->seedCommunity('Tenant Community');
+        ['community' => $homeCommunity, 'admin' => $homeAdmin] = $this->seedCommunity('Owner Occupied Community');
+
+        $user = User::factory()->create(['role' => 'resident', 'status' => 'active']);
+
+        DB::table('community_memberships')->insert([
+            'user_id' => $user->id,
+            'community_id' => $rentedCommunity->id,
+            'role' => 'member',
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $rentedUnit = $rentedUnits->createUnit($rentedCommunity->id, '201');
+        $rentedOwnership = app(UnitOwnershipService::class)->claim(
+            $rentedCommunity->id,
+            (int) $rentedUnit->id,
+            $user->id,
+            UnitOwnershipOccupancy::RENTED,
+        );
+        $this->approveOwnership($rentedOwnership, $rentedAdmin->id);
+
+        $this->approvedResident($user, $tenantCommunity, '12');
+
+        $homeUnitId = $this->approvedResident($user, $homeCommunity, '775');
+        $homeOwnership = app(UnitOwnershipService::class)->claim(
+            $homeCommunity->id,
+            $homeUnitId,
+            $user->id,
+            UnitOwnershipOccupancy::LIVE_HERE,
+        );
+        $this->approveOwnership($homeOwnership, $homeAdmin->id);
+
+        $user->forceFill(['active_context_community_id' => $rentedCommunity->id])->save();
+        Sanctum::actingAs($user->fresh());
+
+        $this->getJson('/api/v1/landlord/access?community_id='.$rentedCommunity->id)
+            ->assertOk()
+            ->assertJsonPath('data.community_id', $rentedCommunity->id)
+            ->assertJsonPath('data.landlord_dashboard', true)
+            ->assertJsonPath('data.owner_occupied_only', false);
+
+        $this->getJson('/api/v1/landlord/access?community_id='.$tenantCommunity->id)
+            ->assertOk()
+            ->assertJsonPath('data.landlord_dashboard', false)
+            ->assertJsonPath('data.owner_occupied_only', false);
+
+        $this->getJson('/api/v1/landlord/access?community_id='.$homeCommunity->id)
+            ->assertOk()
+            ->assertJsonPath('data.landlord_dashboard', false)
+            ->assertJsonPath('data.owner_occupied_only', true);
+
+        $this->getJson('/api/v1/landlord/portfolio?community_id='.$tenantCommunity->id)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LANDLORD_COMMUNITY_MISMATCH');
+
+        $this->getJson('/api/v1/landlord/portfolio?community_id='.$rentedCommunity->id)
+            ->assertOk()
+            ->assertJsonPath('data.access.landlord_dashboard', true);
+
+        $user->forceFill(['active_context_community_id' => $homeCommunity->id])->save();
+        Sanctum::actingAs($user->fresh());
+
+        $this->getJson('/api/v1/landlord/portfolio?community_id='.$homeCommunity->id)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LANDLORD_NOT_ELIGIBLE');
+        $this->getJson('/api/v1/landlord/portfolio?community_id='.$rentedCommunity->id)
+            ->assertForbidden()
+            ->assertJsonPath('code', 'LANDLORD_COMMUNITY_MISMATCH');
+
+        $this->assertSame(
+            'resident',
+            app(\App\Services\Landlord\LandlordAccessService::class)->dashboardRoleFor($user->fresh()),
+        );
+
+        $user->forceFill(['active_context_community_id' => $rentedCommunity->id])->save();
+        $this->assertSame(
+            'landlord',
+            app(\App\Services\Landlord\LandlordAccessService::class)->dashboardRoleFor($user->fresh()),
+        );
+    }
+
+    public function test_last_eligible_unit_moved_into_ends_landlord_session(): void
+    {
+        ['community' => $community, 'admin' => $admin, 'units' => $units] = $this->seedCommunity();
+        $landlord = User::factory()->create(['role' => 'resident', 'status' => 'active']);
+        DB::table('community_memberships')->insert([
+            'user_id' => $landlord->id,
+            'community_id' => $community->id,
+            'role' => 'member',
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $kept = $units->createUnit($community->id, '901');
+        $ending = $units->createUnit($community->id, '902');
+        $ownerships = app(UnitOwnershipService::class);
+        $keptId = $ownerships->claim($community->id, (int) $kept->id, $landlord->id, UnitOwnershipOccupancy::VACANT);
+        $endingId = $ownerships->claim($community->id, (int) $ending->id, $landlord->id, UnitOwnershipOccupancy::VACANT);
+        $this->approveOwnership($keptId, $admin->id);
+        $this->approveOwnership($endingId, $admin->id);
+        $landlord->forceFill(['active_context_community_id' => $community->id])->save();
+
+        $token = $landlord->createToken('landlord-phone')->plainTextToken;
+        $this->withToken($token)
+            ->patchJson('/api/v1/landlord/ownerships/'.$endingId.'/occupancy', [
+                'occupancy' => UnitOwnershipOccupancy::LIVE_HERE,
+            ])
+            ->assertOk()
+            ->assertJsonPath('landlord_access_revoked', false)
+            ->assertJsonPath('data.access.landlord_dashboard', true);
+
+        $this->withToken($token)
+            ->getJson('/api/v1/landlord/portfolio')
+            ->assertOk();
+
+        $this->withToken($token)
+            ->patchJson('/api/v1/landlord/ownerships/'.$keptId.'/occupancy', [
+                'occupancy' => UnitOwnershipOccupancy::LIVE_HERE,
+            ])
+            ->assertOk()
+            ->assertJsonPath('landlord_access_revoked', true);
+
+        $this->assertSame(0, DB::table('personal_access_tokens')->where('tokenable_id', $landlord->id)->count());
+        $this->app['auth']->forgetGuards();
+        $this->withToken($token)
+            ->getJson('/api/v1/landlord/portfolio')
+            ->assertUnauthorized();
+
+        $this->assertSame(
+            'resident',
+            app(\App\Services\Landlord\LandlordAccessService::class)->dashboardRoleFor($landlord->fresh()),
+        );
     }
 }

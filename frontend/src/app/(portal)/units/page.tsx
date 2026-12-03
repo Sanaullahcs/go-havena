@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { PageError, PageLoader } from "@/components/shared/page-states";
+import { LandlordUnitsBillsView } from "@/components/landlord/landlord-units-bills-view";
+import { LandlordUnitsBillsSkeleton } from "@/components/landlord/landlord-owned-units-skeleton";
 import { apiError } from "@/lib/api/client";
 import { fetchMyUnits, type MyUnitRecord } from "@/lib/api/property-services";
 import { acceptBillingContactTransfer, rejectBillingContactTransfer } from "@/lib/api/landlord";
 import { toastError, toastSuccess } from "@/lib/alert";
+import { useLandlordPortfolio } from "@/hooks/use-landlord-portfolio";
+import { useLandlordNavState } from "@/hooks/use-landlord-only-nav";
 
 function occupancyLabel(value?: string | null) {
   if (value === "live_here") return "Live here";
@@ -81,7 +85,27 @@ function residentsSummary(unit: MyUnitRecord): string {
   return `${count} residents currently living in this unit.`;
 }
 
+function LandlordUnitsBillsPage() {
+  const { payload, error, load } = useLandlordPortfolio();
+
+  if (!payload) {
+    if (error) return <PageError message={error} onRetry={() => void load()} />;
+    return <LandlordUnitsBillsSkeleton />;
+  }
+
+  return <LandlordUnitsBillsView payload={payload} />;
+}
+
 export default function MyUnitsPage() {
+  const { landlordPortalNav, navResolved } = useLandlordNavState();
+  if (!navResolved) {
+    return landlordPortalNav ? <LandlordUnitsBillsSkeleton /> : <PageLoader label="Loading your units…" />;
+  }
+  if (landlordPortalNav) return <LandlordUnitsBillsPage />;
+  return <ResidentMyUnitsPage />;
+}
+
+function ResidentMyUnitsPage() {
   const [units, setUnits] = useState<MyUnitRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

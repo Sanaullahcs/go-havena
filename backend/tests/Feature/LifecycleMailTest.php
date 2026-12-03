@@ -236,6 +236,26 @@ class LifecycleMailTest extends TestCase
         $this->assertDatabaseCount('transactional_email_sends', 1);
     }
 
+    public function test_unconfigured_smtp_does_not_block_approval_mail(): void
+    {
+        config([
+            'mail.default' => 'smtp',
+            'mail.mailers.smtp.password' => '',
+        ]);
+
+        $user = User::factory()->create([
+            'email' => 'approved.admin@example.com',
+            'name' => 'Approved Admin',
+            'role' => 'community_admin',
+        ]);
+
+        $started = microtime(true);
+        app(LifecycleMailService::class)->communityAdminApproved($user->fresh());
+
+        $this->assertLessThan(1.0, microtime(true) - $started);
+        Mail::assertNothingSent();
+    }
+
     public function test_placeholder_email_is_skipped(): void
     {
         $user = User::factory()->create([

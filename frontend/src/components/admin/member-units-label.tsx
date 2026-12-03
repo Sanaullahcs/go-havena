@@ -8,6 +8,7 @@ export type MemberUnitLike = {
   association_status?: string | null;
   occupancy?: string | null;
   ownership_status?: string | null;
+  approval_status?: string | null;
 };
 
 export type MemberOccupancyKind = "resident" | "landlord" | "other";
@@ -44,7 +45,7 @@ export function unitCountsForMembersTable(units?: Array<MemberUnitLike | string>
     if (!row || typeof row !== "object") return false;
 
     const status = String(row.association_status ?? "").toLowerCase();
-    if (status === "pending" || status === "rejected" || status === "invite") return false;
+    if (status === "invite" || status === "pending" || status === "rejected") return true;
 
     if (status === "ownership") {
       if (!isApprovedOwnershipRow(row)) return false;
@@ -58,7 +59,7 @@ export function unitCountsForMembersTable(units?: Array<MemberUnitLike | string>
 
 function isCountableAssociationStatus(status: string | null | undefined): boolean {
   const key = String(status || "active").toLowerCase();
-  return key === "active" || key === "ownership";
+  return key === "active" || key === "ownership" || key === "pending" || key === "rejected" || key === "invite";
 }
 
 /** Collect unique unit numbers from list payloads / legacy single fields. */
@@ -141,7 +142,7 @@ type MemberUnitsLabelProps = {
   className?: string;
 };
 
-type OccupancyBadgeVariant = "vacant" | "rented" | "residence" | "muted";
+type OccupancyBadgeVariant = "vacant" | "rented" | "residence" | "pending" | "rejected" | "muted";
 
 type UnitHoverRow = {
   unitNumber: string;
@@ -152,10 +153,23 @@ const OCCUPANCY_BADGE_CLASS: Record<OccupancyBadgeVariant, string> = {
   vacant: "bg-amber-50 text-amber-900 ring-amber-200/90",
   rented: "bg-sky-50 text-sky-900 ring-sky-200/90",
   residence: "bg-emerald-50 text-emerald-900 ring-emerald-200/90",
+  pending: "bg-amber-50 text-amber-900 ring-amber-200/90",
+  rejected: "bg-rose-50 text-rose-800 ring-rose-200/90",
   muted: "bg-slate-100 text-slate-600 ring-slate-200/90",
 };
 
+function reviewBadgeForRow(row: MemberUnitLike): UnitHoverRow["badge"] | undefined {
+  const status = String(row.association_status ?? "").toLowerCase();
+  const approval = String(row.approval_status ?? row.ownership_status ?? "").toLowerCase();
+  if (status === "pending" || approval === "pending") return { text: "Pending", variant: "pending" };
+  if (status === "rejected" || approval === "rejected") return { text: "Rejected", variant: "rejected" };
+  return undefined;
+}
+
 function occupancyBadgeForRow(row: MemberUnitLike): UnitHoverRow["badge"] | undefined {
+  const review = reviewBadgeForRow(row);
+  if (review && String(row.association_status ?? "").toLowerCase() !== "ownership") return review;
+
   const status = String(row.association_status ?? "").toLowerCase();
   const occKey = String(row.occupancy ?? "").toLowerCase();
 
@@ -167,6 +181,10 @@ function occupancyBadgeForRow(row: MemberUnitLike): UnitHoverRow["badge"] | unde
 
   if (status === "active") {
     return { text: "Residence", variant: "residence" };
+  }
+
+  if (status === "invite") {
+    return { text: "Invited", variant: "muted" };
   }
 
   return undefined;
@@ -408,7 +426,11 @@ function ResidentUnitsTableLabel({
 }) {
   const rows = hoverRowsFromUnits(units, unitList);
   const actives = activeResidenceUnits(units);
-  const hasResidence = actives.length > 0 || deriveMemberOccupancyKind(units) === "resident";
+  const hasAssignedUnit = unitRows(units).some((row) => {
+    const status = String(row.association_status ?? "").toLowerCase();
+    return status === "active" || status === "pending" || status === "rejected" || status === "invite";
+  });
+  const hasResidence = actives.length > 0 || hasAssignedUnit || deriveMemberOccupancyKind(units) === "resident";
 
   if (unitList.length === 1) {
     return (

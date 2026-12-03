@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\UserResource;
+use App\Models\Community;
 use App\Models\CommunityMembership;
 use App\Models\Profile;
 use App\Models\User;
@@ -15,6 +16,7 @@ use App\Services\ContactIdentityService;
 use App\Services\OtpRateLimitService;
 use App\Services\OtpService;
 use App\Services\PointsRewardService;
+use App\Services\Landlord\LandlordAccessService;
 use App\Services\LifecycleMailService;
 use App\Services\ReferralService;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -30,8 +32,16 @@ class OtpController extends Controller
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:191'],
             'intent' => ['sometimes', 'string', 'in:login,signup'],
-            'portal' => ['sometimes', 'string', 'in:community_admin_dashboard,resident_portal'],
-        ]);
+            'portal' => ['sometimes', 'string', 'in:community_admin_dashboard,resident_portal,dashboard'],
+        ], $this->otpValidationMessages());
+
+        if (($validated['portal'] ?? null) === 'dashboard' && ($validated['intent'] ?? 'login') === 'signup') {
+            $this->failValidation(
+                'email',
+                'Community admin accounts are created from the registration page.',
+                'USE_COMMUNITY_ADMIN_SIGNUP',
+            );
+        }
 
         $email = ContactIdentityService::normalizeEmail($validated['email']);
         if (
@@ -47,30 +57,19 @@ class OtpController extends Controller
 
         if ($intent === 'login') {
             if (! $user || $user->trashed()) {
-                $this->failValidation(
-                    'email',
-                    'Account not found. Please create an account first.',
-                    'ACCOUNT_NOT_FOUND_USE_SIGNUP',
-                );
+                $this->failUnknownLoginEmail($validated['portal'] ?? null);
             }
 
-            if (($validated['portal'] ?? null) === 'community_admin_dashboard') {
-                $this->assertCanAccessCommunityAdminDashboard($user);
-            }
-
-            if (($validated['portal'] ?? null) === 'resident_portal') {
-                $this->assertCanAccessResidentPortal($user);
-            }
-
-            $this->assertAuthenticationAllowed($user, $validated['portal'] ?? null);
+            $this->assertPortalLoginAllowed($user, $validated['portal'] ?? null);
 
             $email = ContactIdentityService::normalizeEmail($user->email) ?? $email;
         }
 
         if ($intent === 'signup') {
-            $this->assertEmailAvailableForSignup(
-                ContactIdentityService::findActiveUserByEmail($email) ?? $user,
-            );
+            $existing = ContactIdentityService::findActiveUserByEmail($email) ?? $user;
+            if (! $this->isAbandonedSignup($existing)) {
+                $this->assertEmailAvailableForSignup($existing);
+            }
         }
 
         $rateLimit = app(OtpRateLimitService::class);
@@ -95,7 +94,7 @@ class OtpController extends Controller
         $validated = $request->validate([
             'email' => ['required', 'email', 'max:191'],
             'intent' => ['sometimes', 'string', 'in:login,signup'],
-            'portal' => ['sometimes', 'string', 'in:community_admin_dashboard,resident_portal'],
+            'portal' => ['sometimes', 'string', 'in:community_admin_dashboard,resident_portal,dashboard'],
         ]);
 
         $email = ContactIdentityService::normalizeEmail($validated['email']);
@@ -140,9 +139,17 @@ class OtpController extends Controller
             'code' => ['required', 'string', 'size:6'],
             'intent' => ['sometimes', 'string', 'in:login,signup'],
             'role' => ['sometimes', 'string', 'in:admin,resident'],
-            'portal' => ['sometimes', 'string', 'in:community_admin_dashboard,resident_portal'],
+            'portal' => ['sometimes', 'string', 'in:community_admin_dashboard,resident_portal,dashboard'],
             'referral_code' => ['nullable', 'string', 'max:16'],
-        ]);
+        ], $this->otpValidationMessages());
+
+        if (($validated['portal'] ?? null) === 'dashboard' && ($validated['intent'] ?? 'login') === 'signup') {
+            $this->failValidation(
+                'email',
+                'Community admin accounts are created from the registration page.',
+                'USE_COMMUNITY_ADMIN_SIGNUP',
+            );
+        }
 
         $email = ContactIdentityService::normalizeEmail($validated['email']);
         if (
@@ -158,26 +165,16 @@ class OtpController extends Controller
 
         if ($intent === 'login') {
             if (! $user || $user->trashed()) {
-                $this->failValidation(
-                    'email',
-                    'Account not found. Please create an account first.',
-                    'ACCOUNT_NOT_FOUND_USE_SIGNUP',
-                );
+                $this->failUnknownLoginEmail($validated['portal'] ?? null);
             }
 
-            if (($validated['portal'] ?? null) === 'community_admin_dashboard') {
-                $this->assertCanAccessCommunityAdminDashboard($user);
-            }
-
-            if (($validated['portal'] ?? null) === 'resident_portal') {
-                $this->assertCanAccessResidentPortal($user);
-            }
-
-            $this->assertAuthenticationAllowed($user, $validated['portal'] ?? null);
+            $this->assertPortalLoginAllowed($user, $validated['portal'] ?? null);
         } else {
-            $this->assertEmailAvailableForSignup(
-                ContactIdentityService::findActiveUserByEmail($email) ?? $user,
-            );
+            $signupRole = ($validated['role'] ?? 'resident') === 'admin' ? 'community_admin' : 'resident';
+            $existing = ContactIdentityService::findActiveUserByEmail($email) ?? $user;
+            if (! $this->isAbandonedSignup($existing, $signupRole)) {
+                $this->assertEmailAvailableForSignup($existing);
+            }
         }
 
         $rateLimit = app(OtpRateLimitService::class);
@@ -234,9 +231,24 @@ class OtpController extends Controller
                     source: ($validated['portal'] ?? null) === 'community_admin_dashboard' ? 'web_link' : 'mobile_signup',
                     referralToken: $validated['referral_code'] ?? null,
                 );
-                app(LifecycleMailService::class)->communityAdminSignedUp($user);
-            } else {
-                app(LifecycleMailService::class)->residentSignedUp($user);
+            }
+
+            $this->sendSignupWelcomeAfterResponse($user, $userRole);
+        }
+
+        $dashboardPortal = ($validated['portal'] ?? null) === 'dashboard';
+        if ($intent === 'login' && $dashboardPortal) {
+            if (! AdminRoleService::isCommunityAdminRole($user)) {
+                app(LandlordAccessService::class)->prepareDashboardCommunity($user);
+                $user->refresh();
+            }
+
+            if ($this->dashboardRole($user) === 'resident') {
+                $this->failValidation(
+                    'email',
+                    self::DASHBOARD_INELIGIBLE_MESSAGE,
+                    'DASHBOARD_NOT_ELIGIBLE',
+                );
             }
         }
 
@@ -248,6 +260,7 @@ class OtpController extends Controller
         $tokenName = match ($validated['portal'] ?? null) {
             'community_admin_dashboard' => 'web-admin',
             'resident_portal' => 'web-resident',
+            'dashboard' => AdminRoleService::isCommunityAdminRole($user) ? 'web-admin' : 'web-resident',
             default => 'mobile',
         };
         $token = $user->createToken($tokenName)->plainTextToken;
@@ -270,10 +283,25 @@ class OtpController extends Controller
                 ->accessPayload($user);
         }
 
-        return response()->json([
+        $payload = [
             'token' => $token,
             'user' => $userPayload,
-        ]);
+        ];
+
+        if ($dashboardPortal) {
+            $role = $this->dashboardRole($user);
+            $payload['dashboard_role'] = $role;
+            if ($role === 'landlord') {
+                $eligibleIds = app(LandlordAccessService::class)->landlordCommunityIds((int) $user->id);
+                $reported = (int) ($userPayload['active_context_community_id'] ?? 0);
+                if ($eligibleIds !== [] && ! in_array($reported, $eligibleIds, true)) {
+                    $userPayload['active_context_community_id'] = $eligibleIds[0];
+                    $payload['user'] = $userPayload;
+                }
+            }
+        }
+
+        return response()->json($payload);
     }
 
     public function logout(Request $request): JsonResponse
@@ -342,6 +370,60 @@ class OtpController extends Controller
         }
     }
 
+    /**
+     * A signup shell left behind when the first attempt created the account
+     * but the browser gave up before it received the token.
+     */
+    private function isAbandonedSignup(?User $user, ?string $role = null): bool
+    {
+        if (! $user || $user->trashed()) {
+            return false;
+        }
+
+        if (! in_array($user->role, ['community_admin', 'resident'], true)) {
+            return false;
+        }
+
+        if ($role !== null && $user->role !== $role) {
+            return false;
+        }
+
+        if (trim((string) $user->name) !== '' || filled($user->phone) || $user->phone_verified_at) {
+            return false;
+        }
+
+        if (CommunityMembership::query()->where('user_id', $user->id)->exists()) {
+            return false;
+        }
+
+        if ($user->role !== 'community_admin') {
+            return true;
+        }
+
+        if (in_array($user->community_admin_status, ['approved', 'rejected'], true)) {
+            return false;
+        }
+
+        return ! Community::query()->where('requested_by_user_id', $user->id)->exists();
+    }
+
+    private function sendSignupWelcomeAfterResponse(User $user, string $userRole): void
+    {
+        $userId = (int) $user->id;
+        dispatch(function () use ($userId, $userRole) {
+            $fresh = User::query()->find($userId);
+            if (! $fresh) {
+                return;
+            }
+
+            if ($userRole === 'community_admin') {
+                app(LifecycleMailService::class)->communityAdminSignedUp($fresh);
+            } else {
+                app(LifecycleMailService::class)->residentSignedUp($fresh);
+            }
+        })->afterResponse();
+    }
+
     private function assertEmailAvailableForSignup(?User $user): void
     {
         if ($user && ! $user->trashed()) {
@@ -371,6 +453,94 @@ class OtpController extends Controller
         if ($block) {
             $this->failAuthenticationBlock('email', $block);
         }
+    }
+
+    private const DASHBOARD_INELIGIBLE_MESSAGE = 'You are not a Community Admin or an eligible Landlord. Please log in through the mobile app as a Resident.';
+
+    /** @return array<string, string> */
+    private function otpValidationMessages(): array
+    {
+        return [
+            'email.required' => 'Email address is required.',
+            'email.email' => 'Please enter a valid email address.',
+            'code.required' => 'Enter the 6-digit verification code.',
+            'code.size' => 'Enter the 6-digit verification code.',
+        ];
+    }
+
+    private function failUnknownLoginEmail(?string $portal): never
+    {
+        if ($portal === 'dashboard') {
+            $this->failValidation(
+                'email',
+                'No account found with this email address.',
+                'ACCOUNT_NOT_FOUND',
+            );
+        }
+
+        $this->failValidation(
+            'email',
+            'Account not found. Please create an account first.',
+            'ACCOUNT_NOT_FOUND_USE_SIGNUP',
+        );
+    }
+
+    private function assertPortalLoginAllowed(User $user, ?string $portal): void
+    {
+        if ($portal === 'dashboard') {
+            $this->assertAuthenticationAllowed($user, $portal);
+            $this->assertCanAccessDashboard($user);
+
+            return;
+        }
+
+        if ($portal === 'community_admin_dashboard') {
+            $this->assertCanAccessCommunityAdminDashboard($user);
+        }
+
+        if ($portal === 'resident_portal') {
+            $this->assertCanAccessResidentPortal($user);
+        }
+
+        $this->assertAuthenticationAllowed($user, $portal);
+    }
+
+    private function assertCanAccessDashboard(User $user): void
+    {
+        if (AdminRoleService::isSystemAdmin($user)) {
+            $this->failValidation(
+                'email',
+                'Platform administrators sign in on the system login page.',
+                'USE_SYSTEM_LOGIN',
+            );
+        }
+
+        if (AdminRoleService::isCommunityAdminRole($user)) {
+            $this->assertCanAccessCommunityAdminDashboard($user);
+
+            return;
+        }
+
+        if (app(LandlordAccessService::class)->landlordCommunityIds((int) $user->id) !== []) {
+            return;
+        }
+
+        $this->failValidation(
+            'email',
+            self::DASHBOARD_INELIGIBLE_MESSAGE,
+            'DASHBOARD_NOT_ELIGIBLE',
+        );
+    }
+
+    private function dashboardRole(User $user): string
+    {
+        if (AdminRoleService::isCommunityAdminRole($user)) {
+            return 'community_admin';
+        }
+
+        return app(LandlordAccessService::class)->landlordCommunityIds((int) $user->id) !== []
+            ? 'landlord'
+            : 'resident';
     }
 
     private function assertCanAccessResidentPortal(User $user): void

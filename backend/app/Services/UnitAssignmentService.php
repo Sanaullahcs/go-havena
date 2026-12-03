@@ -75,7 +75,7 @@ class UnitAssignmentService
         return $this->findUnitByNormalizedNumber($communityId, $normalized, $exceptUnitId) !== null;
     }
 
-    public function listCommunityUnits(int $communityId, bool $includeOffice = false): array
+    public function listCommunityUnits(int $communityId, bool $includeOffice = false, ?int $viewerId = null): array
     {
         $query = DB::table('units')
             ->where('community_id', $communityId)
@@ -86,7 +86,65 @@ class UnitAssignmentService
             $query->where('kind', self::KIND_RESIDENTIAL);
         }
 
-        return $query->get()->map(fn ($row) => $this->formatUnit($row))->all();
+        $ownedBySomeoneElse = $this->unitIdsWithOtherHomeowner($communityId, $viewerId);
+
+        return $query->get()->map(function ($row) use ($ownedBySomeoneElse) {
+            $payload = $this->formatUnit($row);
+            $payload['has_homeowner'] = isset($ownedBySomeoneElse[(int) $row->id]);
+
+            return $payload;
+        })->all();
+    }
+
+    /**
+     * Units whose homeowner slot is already taken by someone else.
+     * Approved ownership counts, and so does a homeowner request still waiting for review.
+     *
+     * @return array<int, true>
+     */
+    public function unitIdsWithOtherHomeowner(int $communityId, ?int $exceptUserId = null): array
+    {
+        $ids = [];
+
+        if (Schema::hasTable('unit_ownerships')) {
+            $owned = DB::table('unit_ownerships')
+                ->where('community_id', $communityId)
+                ->where('status', 'approved');
+            if ($exceptUserId) {
+                $owned->where('user_id', '!=', $exceptUserId);
+            }
+            foreach ($owned->pluck('unit_id') as $unitId) {
+                $ids[(int) $unitId] = true;
+            }
+        }
+
+        if (Schema::hasTable('unit_registration_package_items')) {
+            $pending = DB::table('unit_registration_package_items as items')
+                ->join('unit_registration_packages as packages', 'packages.id', '=', 'items.package_id')
+                ->where('packages.community_id', $communityId)
+                ->where('packages.status', 'pending')
+                ->where('items.status', 'pending')
+                ->where('items.residence_type', 'homeowner')
+                ->whereNotNull('items.unit_id');
+            if ($exceptUserId) {
+                $pending->where('packages.user_id', '!=', $exceptUserId);
+            }
+            foreach ($pending->pluck('items.unit_id') as $unitId) {
+                $ids[(int) $unitId] = true;
+            }
+        }
+
+        return $ids;
+    }
+
+    public function unitHasOtherHomeowner(int $unitId, int $exceptUserId): bool
+    {
+        $communityId = (int) DB::table('units')->where('id', $unitId)->value('community_id');
+        if ($communityId < 1) {
+            return false;
+        }
+
+        return isset($this->unitIdsWithOtherHomeowner($communityId, $exceptUserId)[$unitId]);
     }
 
     public function findActiveUnitForUser(int $userId, int $communityId): ?object
@@ -149,6 +207,7 @@ class UnitAssignmentService
         }
 
         $this->pruneUnitsCopiedFromOtherCommunities((int) $user->id, $communityId);
+        app(UnitRegistrationPackageService::class)->backfillMissingHomeownerOwnership((int) $user->id, $communityId);
 
         $rows = $this->findUnitAssociationsForUser((int) $user->id, $communityId);
         $ownershipByUnit = $this->ownershipRowsForUser((int) $user->id, $communityId);
@@ -934,6 +993,11 @@ class UnitAssignmentService
 
     public function refreshBillingContactIfStale(int $unitId): ?object
     {
+        $landlordBilling = app(\App\Services\Landlord\LandlordBillingContactService::class);
+        if ($landlordBilling->appliesToUnit($unitId)) {
+            $landlordBilling->syncForUnit($unitId);
+        }
+
         $unit = DB::table('units')->find($unitId);
         if (! $unit) {
             return null;
@@ -975,7 +1039,22 @@ class UnitAssignmentService
             ->where('status', self::RESIDENT_ACTIVE)
             ->exists();
 
-        return $isActiveResident ? $rawId : null;
+        if ($isActiveResident) {
+            return $rawId;
+        }
+
+        if (! Schema::hasTable('unit_ownerships')) {
+            return null;
+        }
+
+        $ownsAwayUnit = DB::table('unit_ownerships')
+            ->where('unit_id', (int) $unit->id)
+            ->where('user_id', $rawId)
+            ->where('status', 'approved')
+            ->whereIn('occupancy', ['rented', 'vacant'])
+            ->exists();
+
+        return $ownsAwayUnit ? $rawId : null;
     }
 
     public function notifyAdminsMissingBillingContact(int $communityId, string $unitNumber, string $serviceName, ?int $unitId = null): void

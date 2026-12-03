@@ -191,7 +191,7 @@ function NeighborCard({ item, onPress, now, t }) {
       onPress={() => onPress(item, name)}
     >
       <View style={styles.neighborAvatarWrap}>
-        <UserAvatar source={item.other_avatar_url} name={name} size={sw(50)} />
+        <UserAvatar source={item.other_avatar_url} userId={item.other_id} name={name} size={sw(50)} />
         <View style={[styles.neighborRoleDot, admin ? styles.neighborRoleDotAdmin : styles.neighborRoleDotResident]}>
           <Ionicons
             name={admin ? "shield" : "person"}
@@ -249,7 +249,7 @@ function ListingCard({ item, onPress, now, t }) {
       onPress={() => onPress(item, name)}
     >
       <View style={styles.listingCardMain}>
-        <UserAvatar source={item.other_avatar_url} name={name} size={sw(46)} />
+        <UserAvatar source={item.other_avatar_url} userId={item.other_id} name={name} size={sw(46)} />
         <View style={styles.cardBody}>
           <View style={styles.topLine}>
             <Text style={[styles.name, unread > 0 && styles.nameUnreadListing]} numberOfLines={1}>

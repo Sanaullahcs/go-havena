@@ -3,7 +3,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { apiError } from "@/lib/api/client";
 import { fetchLandlordPortfolio, type LandlordPortfolioPayload } from "@/lib/api/landlord";
-import { getUser } from "@/lib/auth/session";
+import { switchActiveCommunity } from "@/lib/api/profile";
+import { getUser, updateUser } from "@/lib/auth/session";
 
 type CommunityOption = { id: number; name: string };
 
@@ -101,13 +102,34 @@ export function useLandlordPortfolio(initialCommunityId?: number) {
     };
   }, [selectedCommunityId]);
 
+  const selectCommunity = useCallback(async (communityId: number) => {
+    if (communityId === selectedCommunityId) return;
+    setError(null);
+    try {
+      await switchActiveCommunity(communityId);
+      updateUser({ active_context_community_id: communityId });
+      setSelectedCommunityId(communityId);
+    } catch (err) {
+      setError(apiError(err));
+    }
+  }, [selectedCommunityId]);
+
+  useEffect(() => {
+    const sync = () => {
+      const id = getUser()?.active_context_community_id;
+      if (id) setSelectedCommunityId(id);
+    };
+    window.addEventListener("nbr-session-updated", sync);
+    return () => window.removeEventListener("nbr-session-updated", sync);
+  }, []);
+
   return {
     payload,
     loading: loading && !payload,
     error,
     communities,
     selectedCommunityId,
-    setSelectedCommunityId,
+    setSelectedCommunityId: selectCommunity,
     load,
   };
 }

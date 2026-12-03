@@ -172,9 +172,11 @@ export function LandlordDashboardView({
               <Building2 className="h-5 w-5" strokeWidth={1.9} />
             </span>
             <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">Landlord</p>
+              <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                {communityName ? displayCommunityName(communityName) : "Landlord"}
+              </p>
               <h1 className="truncate text-xl font-bold tracking-tight text-slate-900 sm:text-[1.35rem]">
-                {displayCommunityName(communityName)}
+                Property overview
               </h1>
             </div>
           </div>
@@ -213,7 +215,7 @@ export function LandlordDashboardView({
         <article className="rounded-2xl border border-slate-100 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.04)] lg:col-span-2 sm:p-5">
           <div className="mb-3">
             <h2 className="text-[15px] font-semibold text-slate-900">Unit occupancy</h2>
-            <p className="text-[12px] text-slate-400">Residents in each unit you own or rent</p>
+            <p className="text-[12px] text-slate-400">Residents in each unit you own, plus a unit you live in as a tenant</p>
           </div>
           {points.length === 0 ? (
             <p className="flex h-[240px] items-center justify-center text-[13px] text-slate-400">Approved units will appear here.</p>

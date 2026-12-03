@@ -2319,19 +2319,27 @@ class MemberController extends Controller
             },
         ));
 
-        $active = array_values(array_filter(
+        $residencies = array_values(array_filter(
             $allUnits,
-            fn (array $row) => ($row['association_status'] ?? 'active') === UnitAssignmentService::RESIDENT_ACTIVE,
+            fn (array $row) => in_array(
+                (string) ($row['association_status'] ?? ''),
+                [
+                    UnitAssignmentService::RESIDENT_ACTIVE,
+                    UnitAssignmentService::RESIDENT_PENDING,
+                    UnitAssignmentService::RESIDENT_REJECTED,
+                ],
+                true,
+            ),
         ));
-        if ($active !== []) {
+        if ($residencies !== []) {
             $residentUnitIds = [];
-            foreach ($active as $row) {
+            foreach ($residencies as $row) {
                 $unitId = (int) ($row['id'] ?? 0);
                 if ($unitId > 0) {
                     $residentUnitIds[$unitId] = true;
                 }
             }
-            $merged = $active;
+            $merged = $residencies;
             foreach ($portfolio as $row) {
                 $unitId = (int) ($row['id'] ?? 0);
                 if ($unitId > 0 && isset($residentUnitIds[$unitId])) {
@@ -2343,7 +2351,6 @@ class MemberController extends Controller
             return $merged;
         }
 
-        // Pending join / unit requests are reviewed in Unit Requests — never listed here.
         return $portfolio;
     }
 
@@ -2420,7 +2427,7 @@ class MemberController extends Controller
 
         $allUnits = app(UnitAssignmentService::class)->userUnitsBrief($user, $communityId);
 
-        // List view: active residency, pending join units, or landlord portfolio (vacant / rented only — not live_here).
+        // List view: active, pending, and rejected residencies, plus an approved landlord portfolio.
         if (! $detailed) {
             $units = $this->memberUnitsForAdminList($allUnits);
         } else {
@@ -2440,8 +2447,32 @@ class MemberController extends Controller
                     );
                     $formatted['occupancy'] = $row['occupancy'] ?? null;
                     $formatted['ownership_status'] = $row['ownership_status'] ?? null;
-                    if ($detailed) {
-                        $formatted['approval_status'] = $row['approval_status'] ?? null;
+                    $formatted['approval_status'] = $row['approval_status']
+                        ?? ($formatted['association_status'] === UnitAssignmentService::RESIDENT_ACTIVE
+                            ? 'approved'
+                            : $formatted['association_status']);
+                    $contact = is_array($row['billing_contact'] ?? null) ? $row['billing_contact'] : null;
+                    $formatted['billing_contact'] = $contact && trim((string) ($contact['name'] ?? '')) !== ''
+                        ? [
+                            'id' => isset($contact['id']) ? (int) $contact['id'] : null,
+                            'name' => trim((string) $contact['name']),
+                        ]
+                        : null;
+
+                    if ($detailed && isset($row['id'])) {
+                        $advisory = app(\App\Services\Landlord\LandlordAdvisoryService::class);
+                        if (($row['association_status'] ?? '') === UnitAssignmentService::RESIDENT_PENDING) {
+                            $advisory->syncForResident(
+                                (int) ($row['community_id'] ?? $member->community_id ?? 0),
+                                (int) $row['id'],
+                                (int) ($member->id ?? 0),
+                                isset($row['unit_resident_id']) ? (int) $row['unit_resident_id'] : null,
+                            );
+                        }
+                        $review = $advisory->latestForSubject((int) $row['id'], (int) ($member->id ?? 0));
+                        if ($review) {
+                            $formatted['landlord_review'] = $review;
+                        }
                     }
 
                     return $formatted;
@@ -2450,11 +2481,9 @@ class MemberController extends Controller
             );
         }
 
-        // Profile/detail only: invited / join-request units not yet approved for residency.
-        if (
-            $detailed
-            && \Illuminate\Support\Facades\Schema::hasTable('invite_unit_assignments')
-        ) {
+        // Invited units are assigned before the resident joins, so the members
+        // table can show them while the invitation is still outstanding.
+        if (\Illuminate\Support\Facades\Schema::hasTable('invite_unit_assignments')) {
             $inviteUnits = DB::table('invite_unit_assignments')
                 ->where('community_id', $communityId)
                 ->where('user_id', $userId)

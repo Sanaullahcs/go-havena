@@ -5,6 +5,7 @@ import { Building2, Check, ChevronDown, Clock3, Home, KeyRound, MoreHorizontal, 
 import { apiError, apiFieldErrors } from "@/lib/api/client";
 import { toastError } from "@/lib/alert";
 import { occupancyLabel, type LandlordOccupancy, type LandlordPortfolioUnit } from "@/lib/api/landlord";
+import { LandlordTablePager, pageSlice } from "@/components/landlord/table-pager";
 
 const STATUS = {
   live_here: { label: "Living in", className: "bg-emerald-50 text-emerald-800", dot: "bg-emerald-500" },
@@ -108,6 +109,7 @@ export function LandlordPropertiesView({
 }) {
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<(typeof STATUS_FILTERS)[number]["value"]>("all");
+  const [page, setPage] = useState(1);
   const [filterOpen, setFilterOpen] = useState(false);
   const filterRef = useRef<HTMLDivElement>(null);
   const [menu, setMenu] = useState<{ key: string; top: number; left: number; above: boolean } | null>(null);
@@ -133,6 +135,7 @@ export function LandlordPropertiesView({
       return haystack.includes(needle);
     });
   }, [rows, query, statusFilter]);
+  const pagedRows = pageSlice(visibleRows, page);
 
   useEffect(() => {
     if (!filterOpen) return;
@@ -248,7 +251,11 @@ export function LandlordPropertiesView({
               <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-400" />
               <input
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setPage(1);
+                  setMenu(null);
+                }}
                 placeholder="Search unit, resident, contact"
                 className="h-9 w-60 rounded-xl border border-slate-200 bg-slate-50/70 pl-9 pr-3 text-[13px] text-slate-800 outline-none transition focus:border-[#99F6E4] focus:bg-white focus:ring-2 focus:ring-[#CCFBF1]"
               />
@@ -288,6 +295,8 @@ export function LandlordPropertiesView({
                       aria-selected={selected}
                       onClick={() => {
                         setStatusFilter(item.value);
+                        setPage(1);
+                        setMenu(null);
                         setFilterOpen(false);
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[13px] transition ${
@@ -311,7 +320,7 @@ export function LandlordPropertiesView({
         ) : visibleRows.length === 0 ? (
           <p className="px-5 py-12 text-center text-[13px] text-slate-400">No units match this search.</p>
         ) : (
-          <div className="overflow-x-auto rounded-b-2xl">
+          <div className="overflow-x-auto">
             <table className="min-w-[860px] w-full text-left">
               <thead>
                 <tr className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">
@@ -324,10 +333,8 @@ export function LandlordPropertiesView({
                 </tr>
               </thead>
               <tbody>
-                {visibleRows.map((row) => {
+                {pagedRows.map((row) => {
                   const status = row.phase === "pending" ? STATUS.pending : STATUS[row.occupancy ?? "vacant"];
-                  const names = row.residentNames.slice(0, 2).join(", ");
-                  const extra = row.residentNames.length - 2;
                   return (
                     <tr key={row.key} className="border-t border-slate-100">
                       <td className="px-5 py-3.5">
@@ -348,11 +355,6 @@ export function LandlordPropertiesView({
                           <Users className="h-3.5 w-3.5 text-[#0F766E]" />
                           {row.residentCount}
                         </span>
-                        <p className="mt-0.5 max-w-[220px] truncate text-[12px] text-slate-400">
-                          {row.residentCount === 0
-                            ? "No residents"
-                            : `${names}${extra > 0 ? ` +${extra}` : ""}`}
-                        </p>
                       </td>
                       <td className="px-5 py-3.5 text-[13px] text-slate-700">
                         {row.phase === "pending" ? (
@@ -383,6 +385,17 @@ export function LandlordPropertiesView({
             </table>
           </div>
         )}
+        {visibleRows.length > 0 ? (
+          <LandlordTablePager
+            page={page}
+            total={visibleRows.length}
+            noun={visibleRows.length === 1 ? "unit" : "units"}
+            onPageChange={(next) => {
+              setMenu(null);
+              setPage(next);
+            }}
+          />
+        ) : null}
       </section>
 
       {menu && menuRow ? (
@@ -520,6 +533,11 @@ export function LandlordPropertiesView({
                         return;
                       }
                       const row = changing;
+                      if (row.occupancy === "rented" && (option === "live_here" || option === "vacant")) {
+                        setChanging(null);
+                        setBlocked(row);
+                        return;
+                      }
                       setSavingStatus(true);
                       void Promise.resolve(onOccupancyChange(row.ownershipId!, option))
                         .then(() => setChanging(null))

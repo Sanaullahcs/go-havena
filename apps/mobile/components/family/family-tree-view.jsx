@@ -101,7 +101,7 @@ function HeadNode({ member, index = 0 }) {
           style={styles.headRingGradient}
         >
           <View style={styles.headRingInner}>
-            <ProfilePhotoAvatar avatarUrl={user.avatar_url} size={sw(72)} />
+            <ProfilePhotoAvatar avatarUrl={user.avatar_url} userId={user.id ?? member.user_id} size={sw(72)} />
           </View>
         </View>
         <View style={styles.crownBadge}>
@@ -132,7 +132,7 @@ function MemberNode({ member, index = 0, width }) {
       style={[styles.memberNode, { width }]}
     >
       <View style={styles.memberAvatarWrap}>
-        <ProfilePhotoAvatar avatarUrl={user.avatar_url} size={sw(52)} />
+        <ProfilePhotoAvatar avatarUrl={user.avatar_url} userId={user.id ?? member.user_id} size={sw(52)} />
       </View>
       <Text style={styles.memberName} numberOfLines={2}>
         {user.name ?? t("family.member")}
@@ -239,7 +239,7 @@ function MemberRoster({ members }) {
               key={member.id ?? member.user_id ?? index}
               style={[styles.rosterRow, index < members.length - 1 && styles.rosterRowBorder]}
             >
-              <ProfilePhotoAvatar avatarUrl={user.avatar_url} size={sw(40)} />
+              <ProfilePhotoAvatar avatarUrl={user.avatar_url} userId={user.id ?? member.user_id} size={sw(40)} />
               <View style={styles.rosterCopy}>
                 <Text style={styles.rosterName} numberOfLines={1}>
                   {user.name ?? t("family.member")}

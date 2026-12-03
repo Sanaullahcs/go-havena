@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { ChatShell, type ChatConversation, type ChatMessage } from "@/components/shared/chat";
+import { LandlordMessagesView } from "@/components/landlord/landlord-messages-view";
+import { useLandlordNavState } from "@/hooks/use-landlord-only-nav";
 import { toastSuccess } from "@/lib/alert";
 
 const ME = { id: 10, name: "Sarah Mitchell" };
@@ -60,7 +62,16 @@ const SEED_MESSAGES: Record<number, ChatMessage[]> = {
   ],
 };
 
-export default function ResidentMessagesPage() {
+export default function MessagesPage() {
+  const { landlordPortalNav, navResolved } = useLandlordNavState();
+  if (!navResolved) {
+    return <div className="h-[calc(100vh-11.5rem)] min-h-[520px] animate-pulse rounded-2xl border border-slate-200 bg-white" aria-busy aria-label="Loading messages" />;
+  }
+  if (landlordPortalNav) return <LandlordMessagesView />;
+  return <ResidentMessagesPage />;
+}
+
+function ResidentMessagesPage() {
   const [conversations, setConversations] = useState<ChatConversation[]>(SEED_CONVS);
   const [messages, setMessages] = useState<Record<number, ChatMessage[]>>(SEED_MESSAGES);
   const [activeId, setActiveId] = useState<number | null>(1);

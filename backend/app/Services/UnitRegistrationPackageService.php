@@ -227,6 +227,18 @@ class UnitRegistrationPackageService
                     ]);
                 }
 
+                if ($existing) {
+                    DB::table('units')->where('id', $existing->id)->lockForUpdate()->first();
+                    $residenceType = $this->residenceTypeForExistingHomeowner(
+                        $residenceType,
+                        (int) $existing->id,
+                        $userId,
+                    );
+                }
+                if ($residenceType === 'tenant') {
+                    $raw['occupancy'] = null;
+                }
+
                 $itemRow = [
                     'package_id' => $packageId,
                     'unit_id' => $existing?->id,
@@ -327,7 +339,31 @@ class UnitRegistrationPackageService
                     $package->kind === self::KIND_INITIAL ? 'package' : 'addon',
                 );
 
+                if ($unitId > 0) {
+                    DB::table('units')->where('id', $unitId)->lockForUpdate()->first();
+                }
+
                 $occupancy = isset($item->occupancy) ? (string) $item->occupancy : '';
+                if (
+                    ($item->residence_type ?? '') === 'homeowner'
+                    && $unitId > 0
+                    && $this->units->unitHasOtherHomeowner($unitId, (int) $package->user_id)
+                ) {
+                    $item->residence_type = 'tenant';
+                    $occupancy = '';
+                    DB::table('unit_registration_package_items')->where('id', $item->id)->update([
+                        'residence_type' => 'tenant',
+                        'occupancy' => null,
+                        'updated_at' => now(),
+                    ]);
+                }
+                if ($occupancy === '' && ($item->residence_type ?? '') === 'homeowner') {
+                    $occupancy = 'live_here';
+                    DB::table('unit_registration_package_items')->where('id', $item->id)->update([
+                        'occupancy' => 'live_here',
+                        'updated_at' => now(),
+                    ]);
+                }
                 $ownerNonResident = ($item->residence_type ?? '') === 'homeowner'
                     && in_array($occupancy, ['rented', 'vacant'], true);
 
@@ -647,6 +683,13 @@ class UnitRegistrationPackageService
                 $unit = $byNormalized[$key] ?? null;
                 $unitId = $unit ? (int) $unit->id : null;
                 $residenceType = isset($raw['residence_type']) ? trim((string) $raw['residence_type']) : null;
+                if ($unitId) {
+                    DB::table('units')->where('id', $unitId)->lockForUpdate()->first();
+                    $residenceType = $this->residenceTypeForExistingHomeowner($residenceType, $unitId, $userId);
+                    if ($residenceType === 'tenant') {
+                        $raw['occupancy'] = null;
+                    }
+                }
 
                 // Invited proofs are completion requirements (auto-accepted for access).
                 $this->storeDirectProofs(
@@ -909,11 +952,97 @@ class UnitRegistrationPackageService
         return implode(', ', $numbers);
     }
 
+    /**
+     * Approved homeowner units from My Units must keep an ownership record.
+     * Older requests stored the residence type and dropped the occupancy, so
+     * approval attached the person as a tenant and the dashboard had nothing to show.
+     */
+    public function backfillMissingHomeownerOwnership(int $userId, int $communityId): void
+    {
+        if ($userId < 1 || $communityId < 1 || ! Schema::hasTable('unit_registration_package_items')) {
+            return;
+        }
+
+        $items = DB::table('unit_registration_package_items as items')
+            ->join('unit_registration_packages as packages', 'packages.id', '=', 'items.package_id')
+            ->where('packages.user_id', $userId)
+            ->where('packages.community_id', $communityId)
+            ->where('packages.status', self::STATUS_APPROVED)
+            ->where('items.residence_type', 'homeowner')
+            ->whereNotNull('items.unit_id')
+            ->get([
+                'items.id',
+                'items.unit_id',
+                'items.occupancy',
+                'packages.reviewed_by',
+            ]);
+
+        if ($items->isEmpty()) {
+            return;
+        }
+
+        $ownership = app(\App\Services\Landlord\UnitOwnershipService::class);
+
+        foreach ($items as $item) {
+            $unitId = (int) $item->unit_id;
+            $occupancy = in_array((string) ($item->occupancy ?? ''), ['live_here', 'rented', 'vacant'], true)
+                ? (string) $item->occupancy
+                : 'live_here';
+
+            if ((string) ($item->occupancy ?? '') !== $occupancy && Schema::hasColumn('unit_registration_package_items', 'occupancy')) {
+                DB::table('unit_registration_package_items')->where('id', $item->id)->update([
+                    'occupancy' => $occupancy,
+                    'updated_at' => now(),
+                ]);
+            }
+
+            $exists = DB::table('unit_ownerships')
+                ->where('user_id', $userId)
+                ->where('unit_id', $unitId)
+                ->exists();
+            if ($exists) {
+                continue;
+            }
+
+            $proof = DB::table('unit_proof_documents')
+                ->where('package_item_id', $item->id)
+                ->where('kind', 'ownership_proof')
+                ->value('file_url');
+
+            try {
+                $ownership->recordApprovedFromPackage(
+                    $communityId,
+                    $unitId,
+                    $userId,
+                    $occupancy,
+                    (int) ($item->reviewed_by ?: $userId),
+                    $proof ? (string) $proof : null,
+                    preserveExistingPrimary: true,
+                );
+            } catch (ValidationException) {
+                continue;
+            }
+        }
+    }
+
+    /**
+     * A unit keeps one homeowner. Later joiners stay tenants and residents.
+     */
+    private function residenceTypeForExistingHomeowner(?string $residenceType, int $unitId, int $userId): ?string
+    {
+        if ($residenceType !== 'homeowner' || $unitId < 1) {
+            return $residenceType;
+        }
+
+        return $this->units->unitHasOtherHomeowner($unitId, $userId) ? 'tenant' : 'homeowner';
+    }
+
     private function normalizeOccupancy(mixed $value, ?string $residenceType, int $index): ?string
     {
         $occupancy = is_string($value) ? trim($value) : '';
         if ($occupancy === '') {
-            return null;
+            // A homeowner added from My Units lives in that unit unless they choose otherwise.
+            return $residenceType === 'homeowner' ? 'live_here' : null;
         }
 
         if (! in_array($occupancy, ['live_here', 'rented', 'vacant'], true)) {

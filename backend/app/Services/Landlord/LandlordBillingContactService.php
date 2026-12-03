@@ -9,8 +9,10 @@ use App\Support\Landlord\UnitOwnershipStatus;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Keeps billing contact aligned with landlord occupancy (vacant / rented).
- * No-ops for units without approved rented or vacant ownership.
+ * Keeps billing contact aligned with landlord occupancy.
+ * Vacant units bill the owner. A rented unit keeps an existing resident billing
+ * contact, and otherwise bills the first active resident, falling back to the owner
+ * until someone enrolls. No-ops without approved rented or vacant ownership.
  */
 class LandlordBillingContactService
 {
@@ -57,16 +59,39 @@ class LandlordBillingContactService
 
         $ownerUserId = (int) $ownership->user_id;
         $occupancy = (string) $ownership->occupancy;
-        $targetId = $ownerUserId;
 
         if ($occupancy === UnitOwnershipOccupancy::RENTED) {
-            $tenantId = $this->firstEligibleActiveTenant($unitId, $communityId, $ownerUserId);
-            if ($tenantId !== null) {
-                $targetId = $tenantId;
+            $currentId = (int) (DB::table('units')->where('id', $unitId)->value('billing_contact_user_id') ?? 0);
+            if ($this->isActiveResidentOtherThanOwner($unitId, $currentId, $ownerUserId)) {
+                return;
             }
+
+            $tenantId = $this->firstEligibleActiveTenant($unitId, $communityId, $ownerUserId);
+            $this->assignBillingContact(
+                $unitId,
+                $communityId,
+                $tenantId ?? $ownerUserId,
+                (string) $unit->unit_number,
+                $ownerUserId,
+            );
+
+            return;
         }
 
-        $this->assignBillingContact($unitId, $communityId, $targetId, (string) $unit->unit_number, $ownerUserId);
+        $this->assignBillingContact($unitId, $communityId, $ownerUserId, (string) $unit->unit_number, $ownerUserId);
+    }
+
+    private function isActiveResidentOtherThanOwner(int $unitId, int $userId, int $ownerUserId): bool
+    {
+        if ($userId < 1 || $userId === $ownerUserId) {
+            return false;
+        }
+
+        return DB::table('unit_residents')
+            ->where('unit_id', $unitId)
+            ->where('user_id', $userId)
+            ->where('status', UnitAssignmentService::RESIDENT_ACTIVE)
+            ->exists();
     }
 
     private function firstEligibleActiveTenant(int $unitId, int $communityId, int $ownerUserId): ?int

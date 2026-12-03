@@ -49,6 +49,7 @@ function MemberRow({ member, loading, onPress }) {
       <UserAvatar
         name={member.name}
         source={resolveMediaUrl(member.avatar_url)}
+        userId={member.id ?? member.user_id}
         size={46}
       />
       <View style={styles.memberCopy}>

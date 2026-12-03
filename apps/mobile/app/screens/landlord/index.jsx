@@ -12,18 +12,18 @@ import {
 } from "react-native";
 import { KeyboardEvents } from "react-native-keyboard-controller";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { LinearGradient } from "expo-linear-gradient";
 import { useFocusEffect, useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { useTranslation } from "react-i18next";
 import InternalScreenHeader from "../../../components/layout/internal-screen-header";
 import LocaleTextInput from "../../../components/ui/locale-text-input";
 import { Fonts } from "../../../constants/font";
-import { propertyStyles } from "../../../constants/property-styles";
 import { useApiAction } from "../../../hooks/use-api-action";
-import { claimLandlordOwnership, decideLandlordAdvisory, fetchLandlordPortfolio, occupancyLabelKey } from "../../../services/landlord-api";
-import { fetchCommunityUnits } from "../../../services/property-services-api";
-import { getCommunityId } from "../../../services/auth-session";
+import { claimLandlordOwnership, decideLandlordAdvisory, fetchLandlordAccess, fetchLandlordPortfolio, occupancyLabelKey, updateLandlordOccupancy } from "../../../services/landlord-api";
+import { clearSession, getCommunityId } from "../../../services/auth-session";
+import { useSessionUser } from "../../../hooks/use-session-user";
+import { fetchCommunityUnits, fetchMyUnits } from "../../../services/property-services-api";
+import { isAwayOwnershipRequest, selectLandlordPlaces, unwrapPortfolio } from "../../../utils/unit-places";
 import { uploadUtilityBill } from "../../../services/profile-api";
 import { pickImage } from "../../../utils/pickImage";
 import { sf, sw } from "../../../utils/responsive";
@@ -42,12 +42,20 @@ function visibleResidents(unit) {
   return (unit?.residents || []).filter((person) => person.status === "active" || person.status === "pending");
 }
 
+function occupancyTone(occupancy) {
+  if (occupancy === "rented") return { bg: "#FFF7ED", text: "#C2410C", bar: "#F59E0B" };
+  if (occupancy === "vacant") return { bg: "#F1F5F9", text: "#334155", bar: "#94A3B8" };
+  if (occupancy === "live_here") return { bg: "#E7F8F4", text: "#0F766E", bar: "#0F766E" };
+  return { bg: "#F8FAFC", text: "#64748B", bar: "#CBD5E1" };
+}
+
 export default function LandlordScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { height: windowHeight } = useWindowDimensions();
-  const { dialog, runAction } = useApiAction();
+  const sessionUser = useSessionUser();
+  const { dialog, runAction, showSuccess } = useApiAction();
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [portfolio, setPortfolio] = useState(null);
@@ -59,22 +67,40 @@ export default function LandlordScreen() {
   const [proofFile, setProofFile] = useState(null);
   const [catalog, setCatalog] = useState([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
+  const [awayRequests, setAwayRequests] = useState([]);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [section, setSection] = useState("units");
+  const [rejecting, setRejecting] = useState(null);
+  const [rejectReason, setRejectReason] = useState("");
+  const [rejectError, setRejectError] = useState("");
 
   const load = useCallback(
     async ({ silent = false } = {}) => {
       if (!silent) setLoading(true);
       try {
-        const res = await fetchLandlordPortfolio();
-        setPortfolio(res.data);
+        const access = await fetchLandlordAccess();
+        if (!access?.landlord_dashboard) {
+          router.replace("/screens/my-units");
+          return;
+        }
+        const [res, mine] = await Promise.all([
+          fetchLandlordPortfolio(),
+          fetchMyUnits().catch(() => ({ units: [] })),
+        ]);
+        setPortfolio(unwrapPortfolio(res?.data ?? res));
+        setAwayRequests((mine.units || []).filter((unit) => isAwayOwnershipRequest(unit)));
       } catch (err) {
+        if (err?.status === 403 || err?.code === "LANDLORD_NOT_ELIGIBLE") {
+          router.replace("/screens/my-units");
+          return;
+        }
         await dialog.showError(t("landlord.title"), err?.message || String(err));
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [dialog, t],
+    [dialog, router, t],
   );
 
   useFocusEffect(
@@ -162,15 +188,108 @@ export default function LandlordScreen() {
     });
   }
 
-  const units = portfolio?.landlord_units ?? [];
-  const pending = portfolio?.pending_claims ?? [];
+  async function changeOccupancy(ownershipId, occupancy) {
+    const message =
+      occupancy === "live_here"
+        ? t("landlord.moveInBody")
+        : occupancy === "vacant"
+          ? t("landlord.markVacantBody")
+          : t("landlord.markRentedBody");
+    const confirmed = await dialog.showConfirm(t("landlord.title"), message, {
+      confirmLabel: t("common.confirm"),
+      cancelLabel: t("common.cancel"),
+    });
+    if (confirmed !== "confirm") return;
+
+    await runAction({
+      action: () => updateLandlordOccupancy(ownershipId, occupancy),
+      silentSuccess: true,
+      onSuccess: async (result) => {
+        const revoked = Boolean(result?.landlord_access_revoked || result?.data?.landlord_access_revoked);
+        if (revoked) {
+          await dialog.showError(
+            t("landlord.accessEndedTitle", { defaultValue: "Landlord access ended" }),
+            t("landlord.accessEndedBody", {
+              defaultValue: "This was your last approved rented or vacant unit. You are no longer eligible for the Landlord Dashboard, so you will be signed out.",
+            }),
+          );
+          await clearSession({ keepBiometricUnlock: false });
+          router.replace("/screens/login");
+          return;
+        }
+        await showSuccess(
+          t("landlord.occupancyUpdated"),
+          occupancy === "live_here" ? t("landlord.movedInBody") : t("landlord.occupancySavedBody"),
+        );
+        await load({ silent: true });
+      },
+    });
+  }
+
+  async function acceptRequest(review) {
+    const name = review.display_name || review.email || t("landlord.tenantRequestPerson");
+    const confirmed = await dialog.showConfirm(
+      t("landlord.tenantRequestAcceptTitle"),
+      t("landlord.tenantRequestAcceptBody", { name, unit: review.unit_number }),
+      { confirmLabel: t("landlord.advisoryApprove"), cancelLabel: t("common.cancel") },
+    );
+    if (confirmed !== "confirm") return;
+
+    await runAction({
+      action: () => decideLandlordAdvisory(review.id, "approved"),
+      successTitle: t("landlord.tenantRequestAccepted"),
+      onSuccess: async () => {
+        await load({ silent: true });
+      },
+    });
+  }
+
+  function openReject(review) {
+    setRejecting(review);
+    setRejectReason("");
+    setRejectError("");
+  }
+
+  async function submitReject() {
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setRejectError(t("landlord.tenantRequestReasonRequired"));
+      return;
+    }
+    const review = rejecting;
+    if (!review) return;
+
+    await runAction({
+      action: () => decideLandlordAdvisory(review.id, "rejected", reason),
+      successTitle: t("landlord.tenantRequestRejected"),
+      onSuccess: async () => {
+        setRejecting(null);
+        setRejectReason("");
+        await load({ silent: true });
+      },
+    });
+  }
+
+  const userId = sessionUser?.id ?? null;
   const access = portfolio?.access;
+  const places = useMemo(
+    () => selectLandlordPlaces(portfolio, awayRequests, userId),
+    [portfolio, awayRequests, userId],
+  );
+  const units = places.properties;
+  const pending = places.pending;
+  const propertyCount = units.length + pending.length;
+  const requests = portfolio?.advisory_reviews || [];
 
   return (
-    <SafeAreaView style={propertyStyles.safe} edges={["left", "right"]}>
+    <SafeAreaView style={styles.screen} edges={["left", "right"]}>
       <InternalScreenHeader title={t("landlord.title")} onBack={() => router.back()} />
       <ScrollView
-        contentContainerStyle={{ padding: sw(16), paddingBottom: sw(40) }}
+        style={styles.scroll}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: sw(16) }]}
+        nestedScrollEnabled
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -181,147 +300,241 @@ export default function LandlordScreen() {
           />
         }
       >
-        <LinearGradient colors={["#0F3D6E", "#1B4F8A", "#0F766E"]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+        <View style={styles.hero}>
           <Text style={styles.heroEyebrow}>{t("landlord.eyebrow")}</Text>
           <Text style={styles.heroTitle}>
-            {access?.landlord_dashboard ? t("landlord.portfolioTitle") : t("landlord.headline")}
+            {t("landlord.registeredCount", {
+              count: propertyCount,
+              defaultValue_one: "{{count}} property",
+              defaultValue_other: "{{count}} properties",
+            })}
           </Text>
           <Text style={styles.heroBody}>{t("landlord.subtitle")}</Text>
-          <View style={styles.statRow}>
-            <View style={styles.statChip}>
-              <Feather name="check-circle" size={14} color="#D1FAE5" />
-              <Text style={styles.statLabel}>
-                {t("landlord.approvedCount", { count: access?.landlord_unit_count ?? units.length })}
-              </Text>
-            </View>
-          </View>
-        </LinearGradient>
+        </View>
 
+        <View style={styles.tabRow}>
+          <Pressable
+            style={[styles.tab, section === "units" && styles.tabOn]}
+            onPress={() => setSection("units")}
+          >
+            <Text style={[styles.tabText, section === "units" && styles.tabTextOn]}>{t("landlord.tabUnits")}</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.tab, section === "requests" && styles.tabOn]}
+            onPress={() => setSection("requests")}
+          >
+            <Text style={[styles.tabText, section === "requests" && styles.tabTextOn]}>{t("landlord.tabRequests")}</Text>
+            {requests.length > 0 ? (
+              <View style={styles.tabCount}>
+                <Text style={styles.tabCountText}>{requests.length}</Text>
+              </View>
+            ) : null}
+          </Pressable>
+        </View>
+
+        {loading ? (
+          <ActivityIndicator style={{ marginTop: sw(24) }} color="#0F766E" />
+        ) : section === "requests" ? (
+          requests.length === 0 ? (
+            <View style={styles.empty}>
+              <Feather name="user" size={28} color="#94A3B8" />
+              <Text style={styles.emptyTitle}>{t("landlord.tenantRequestsEmptyTitle")}</Text>
+              <Text style={styles.emptyBody}>{t("landlord.tenantRequestsEmptyBody")}</Text>
+            </View>
+          ) : (
+            <View style={styles.list}>
+              {requests.map((review) => (
+                <View key={review.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={styles.iconWrap}>
+                      <Feather name="user" size={18} color="#0F766E" />
+                    </View>
+                    <Text style={styles.unitNumber}>
+                      {t("nav.unit", { number: review.unit_number })}
+                    </Text>
+                  </View>
+                  <View style={styles.detailPanel}>
+                    <View style={styles.detailBlock}>
+                      <Text style={styles.detailLabel}>{t("landlord.tenantRequestPerson")}</Text>
+                      <Text style={styles.detailText}>{review.display_name || review.email}</Text>
+                    </View>
+                    <Text style={styles.detailText}>{t("landlord.advisoryHint")}</Text>
+                  </View>
+                  <View style={styles.moveRow}>
+                    <Pressable style={styles.moveBtn} onPress={() => void acceptRequest(review)}>
+                      <Text style={styles.moveBtnText}>{t("landlord.advisoryApprove")}</Text>
+                    </Pressable>
+                    <Pressable style={styles.moveBtn} onPress={() => openReject(review)}>
+                      <Text style={[styles.moveBtnText, { color: "#B91C1C" }]}>{t("landlord.advisoryReject")}</Text>
+                    </Pressable>
+                  </View>
+                </View>
+              ))}
+            </View>
+          )
+        ) : propertyCount === 0 ? (
+          <View style={styles.empty}>
+            <Feather name="layers" size={28} color="#94A3B8" />
+            <Text style={styles.emptyTitle}>{t("landlord.emptyTitle")}</Text>
+            <Text style={styles.emptyBody}>{t("landlord.emptyBody")}</Text>
+          </View>
+        ) : (
+          <View style={styles.list}>
+            {pending.map((claim) => {
+              const tone = occupancyTone(claim.occupancy);
+              const status = {
+                bg: "#FFFBEB",
+                text: "#B45309",
+                label: t("landlord.statusPending", { defaultValue: "Waiting for approval" }),
+              };
+              return (
+                <View key={`claim-${claim.id}`} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={styles.iconWrap}>
+                      <Feather name="home" size={18} color="#0F766E" />
+                    </View>
+                    <Text style={styles.unitNumber}>{t("nav.unit", { number: claim.unit_number })}</Text>
+                  </View>
+                  <View style={styles.detailPanel}>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>{t("landlord.occupancyLabel")}</Text>
+                      <View style={[styles.badge, { backgroundColor: tone.bg }]}>
+                        <Text style={[styles.badgeText, { color: tone.text }]}>{t(occupancyLabelKey(claim.occupancy))}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>{t("landlord.statusLabel", { defaultValue: "Status" })}</Text>
+                      <View style={[styles.badge, { backgroundColor: status.bg }]}>
+                        <Text style={[styles.badgeText, { color: status.text }]}>{status.label}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.detailBlock}>
+                      <Text style={styles.detailText}>{t("landlord.pendingClaimBody")}</Text>
+                    </View>
+                  </View>
+                </View>
+              );
+            })}
+
+            {units.map((unit) => {
+              const people = visibleResidents(unit);
+              const bill = billPresentation(unit.bill_status, t);
+              const tone = occupancyTone(unit.occupancy);
+              const residentText = unit.occupancy === "vacant" || people.length === 0
+                ? t("landlord.noResidentsYet")
+                : people.map((person) => person.name || person.email).filter(Boolean).join(", ");
+              const billingName = unit.billing_contact?.name;
+              return (
+                <View key={unit.unit_id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={styles.iconWrap}>
+                      <Feather name="home" size={18} color="#0F766E" />
+                    </View>
+                    <Text style={styles.unitNumber}>{t("nav.unit", { number: unit.unit_number })}</Text>
+                  </View>
+                  <View style={styles.detailPanel}>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>{t("landlord.occupancyLabel")}</Text>
+                      <View style={[styles.badge, { backgroundColor: tone.bg }]}>
+                        <Text style={[styles.badgeText, { color: tone.text }]}>{t(occupancyLabelKey(unit.occupancy))}</Text>
+                      </View>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>{t("landlord.statusLabel", { defaultValue: "Status" })}</Text>
+                      <View style={[styles.badge, { backgroundColor: "#ECFDF5" }]}>
+                        <Text style={[styles.badgeText, { color: "#047857" }]}>
+                          {t("landlord.statusApproved", { defaultValue: "Approved" })}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>{t("landlord.billLabel", { defaultValue: "Bills" })}</Text>
+                      <View style={[styles.badge, { backgroundColor: bill.bg }]}>
+                        <Text style={[styles.badgeText, { color: bill.color }]}>
+                          {bill.text}{unit.bill_status?.detail === "view_only" ? ` · ${t("landlord.viewOnlyBadge")}` : ""}
+                        </Text>
+                      </View>
+                    </View>
+                    <View style={styles.detailBlock}>
+                      <Text style={styles.detailLabel}>{t("myUnits.residentsLabel")}</Text>
+                      <Text style={styles.detailText}>{residentText}</Text>
+                    </View>
+                    <View style={styles.detailBlock}>
+                      <Text style={styles.detailLabel}>{t("myUnits.billingContactLabel")}</Text>
+                      <Text style={[styles.detailText, !billingName && styles.detailMuted]}>
+                        {billingName
+                          ? t("landlord.billingContact", { name: billingName })
+                          : t("myUnits.noBillingContact")}
+                      </Text>
+                    </View>
+                  </View>
+
+                  {unit.occupancy === "vacant" ? (
+                    <View style={styles.moveRow}>
+                      <Pressable
+                        style={styles.moveBtn}
+                        onPress={() => void changeOccupancy(unit.ownership_id, "live_here")}
+                      >
+                        <Text style={styles.moveBtnText}>{t("landlord.moveIn")}</Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.moveBtn}
+                        onPress={() => void changeOccupancy(unit.ownership_id, "rented")}
+                      >
+                        <Text style={styles.moveBtnText}>{t("landlord.markRented")}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        )}
+      </ScrollView>
+
+      {section === "units" ? (
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, sw(12)) }]}>
         <Pressable style={styles.cta} onPress={() => void openClaim()}>
-          <Feather name="plus" size={16} color="#1B4F8A" />
+          <Feather name="plus" size={18} color="#FFFFFF" />
           <Text style={styles.ctaText}>
             {access?.landlord_dashboard ? t("landlord.addProperty") : t("landlord.becomeCta")}
           </Text>
         </Pressable>
+      </View>
+      ) : null}
 
-        {loading ? (
-          <ActivityIndicator style={{ marginTop: sw(24) }} color="#0F766E" />
-        ) : (
-          <>
-            {pending.length > 0 ? (
-              <View style={styles.banner}>
-                <Feather name="clock" size={16} color="#B45309" />
-                <Text style={styles.bannerText}>{t("landlord.pendingBanner", { count: pending.length })}</Text>
-              </View>
-            ) : null}
-
-            {(portfolio?.advisory_reviews || []).map((review) => (
-              <View key={review.id} style={styles.card}>
-                <Text style={styles.unitNumber}>
-                  {review.unit_number}: {review.display_name || review.email}
-                </Text>
-                <Text style={styles.unitMeta}>{t("landlord.advisoryHint")}</Text>
-                <View style={styles.modalActions}>
-                  <Pressable onPress={() => void decideLandlordAdvisory(review.id, "approved").then(() => load({ silent: true }))}>
-                    <Text style={styles.submitText}>{t("landlord.advisoryApprove")}</Text>
-                  </Pressable>
-                  <Pressable onPress={() => void decideLandlordAdvisory(review.id, "rejected", "Not recognized").then(() => load({ silent: true }))}>
-                    <Text style={styles.cancelText}>{t("landlord.advisoryReject")}</Text>
-                  </Pressable>
-                </View>
-              </View>
-            ))}
-
-            {units.length === 0 ? (
-              <View style={styles.empty}>
-                <Feather name="layers" size={28} color="#94A3B8" />
-                <Text style={styles.emptyTitle}>{t("landlord.emptyTitle")}</Text>
-                <Text style={styles.emptyBody}>{t("landlord.emptyBody")}</Text>
-              </View>
-            ) : (
-              <View style={{ gap: sw(12), marginTop: sw(4) }}>
-                {units.map((unit) => {
-                  const people = visibleResidents(unit);
-                  const bill = billPresentation(unit.bill_status, t);
-                  return (
-                    <View key={unit.unit_id} style={styles.card}>
-                      <View style={styles.cardAccent} />
-                      <View style={styles.cardBody}>
-                        <View style={styles.cardTop}>
-                          <View style={styles.iconWrap}>
-                            <Feather name="home" size={18} color="#1B4F8A" />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text style={styles.unitNumber}>{t("nav.unit", { number: unit.unit_number })}</Text>
-                            <Text style={styles.unitMeta}>{t(occupancyLabelKey(unit.occupancy))}</Text>
-                          </View>
-                          <View style={[styles.billPill, { backgroundColor: bill.bg }]}>
-                            <Text style={[styles.billPillText, { color: bill.color }]}>{bill.text}</Text>
-                          </View>
-                        </View>
-
-                        <View style={styles.metaRow}>
-                          {unit.occupancy === "rented" ? (
-                            <View style={styles.metaChip}>
-                              <Feather name="users" size={13} color="#1B4F8A" />
-                              <Text style={styles.metaChipText}>
-                                {t("landlord.residentCount", { count: unit.resident_count ?? people.length })}
-                              </Text>
-                            </View>
-                          ) : null}
-                          {unit.bill_status?.detail === "view_only" ? (
-                            <View style={[styles.metaChip, styles.metaChipMuted]}>
-                              <Feather name="eye" size={13} color="#64748B" />
-                              <Text style={[styles.metaChipText, { color: "#64748B" }]}>{t("landlord.viewOnlyBadge")}</Text>
-                            </View>
-                          ) : null}
-                          {unit.landlord_can_pay_bills ? (
-                            <View style={[styles.metaChip, { backgroundColor: "#ECFDF5" }]}>
-                              <Feather name="credit-card" size={13} color="#047857" />
-                              <Text style={[styles.metaChipText, { color: "#047857" }]}>{t("landlord.canPay").replace(/^·\s*/, "")}</Text>
-                            </View>
-                          ) : null}
-                        </View>
-
-                        {unit.billing_contact?.name ? (
-                          <Text style={styles.unitMeta}>
-                            {t("landlord.billingContact", { name: unit.billing_contact.name })}
-                          </Text>
-                        ) : null}
-
-                        {unit.occupancy === "rented" ? (
-                          people.length === 0 ? (
-                            <Text style={styles.emptyResidents}>{t("landlord.noResidentsYet")}</Text>
-                          ) : (
-                            <View style={styles.roster}>
-                              {people.slice(0, 6).map((person) => (
-                                <View key={person.id} style={styles.rosterRow}>
-                                  <View style={styles.avatar}>
-                                    <Text style={styles.avatarText}>
-                                      {String(person.name || person.email || "?").slice(0, 1).toUpperCase()}
-                                    </Text>
-                                  </View>
-                                  <View style={{ flex: 1 }}>
-                                    <Text style={styles.rosterName}>{person.name || person.email}</Text>
-                                    <Text style={styles.unitMeta}>
-                                      {person.status}
-                                      {person.is_billing_contact ? " · billing" : ""}
-                                    </Text>
-                                  </View>
-                                </View>
-                              ))}
-                            </View>
-                          )
-                        ) : null}
-                      </View>
-                    </View>
-                  );
-                })}
-              </View>
-            )}
-          </>
-        )}
-      </ScrollView>
+      <Modal visible={Boolean(rejecting)} animationType="fade" transparent onRequestClose={() => setRejecting(null)}>
+        <View style={styles.confirmBackdrop}>
+          <View style={styles.confirmCard}>
+            <Text style={styles.modalTitle}>{t("landlord.tenantRequestRejectTitle")}</Text>
+            <Text style={styles.modalBody}>
+              {t("landlord.tenantRequestRejectBody", {
+                name: rejecting?.display_name || rejecting?.email || t("landlord.tenantRequestPerson"),
+                unit: rejecting?.unit_number,
+              })}
+            </Text>
+            <LocaleTextInput
+              style={[styles.input, styles.reasonInput]}
+              value={rejectReason}
+              onChangeText={(text) => {
+                setRejectReason(text);
+                if (text.trim()) setRejectError("");
+              }}
+              placeholder={t("landlord.tenantRequestReasonPlaceholder")}
+              multiline
+            />
+            {rejectError ? <Text style={styles.reasonError}>{rejectError}</Text> : null}
+            <View style={styles.moveRow}>
+              <Pressable style={styles.moveBtn} onPress={() => setRejecting(null)}>
+                <Text style={styles.moveBtnText}>{t("common.cancel")}</Text>
+              </Pressable>
+              <Pressable style={styles.moveBtn} onPress={() => void submitReject()}>
+                <Text style={[styles.moveBtnText, { color: "#B91C1C" }]}>{t("landlord.advisoryReject")}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       <Modal visible={claimOpen} animationType="slide" transparent onRequestClose={() => setClaimOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -467,50 +680,106 @@ export default function LandlordScreen() {
 }
 
 const styles = StyleSheet.create({
-  hero: {
+  screen: { flex: 1, backgroundColor: "#FFFFFF" },
+  scroll: { flex: 1 },
+  scrollContent: { padding: sw(16) },
+  tabRow: {
+    flexDirection: "row",
+    gap: sw(8),
+    marginBottom: sw(14),
+  },
+  tab: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: sw(6),
+    borderRadius: sw(12),
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    paddingVertical: sw(10),
+  },
+  tabOn: { backgroundColor: "#E7F8F4", borderColor: "#0F766E" },
+  tabText: { fontFamily: Fonts.medium, fontSize: sf(13), color: "#64748B" },
+  tabTextOn: { fontFamily: Fonts.semiBold, color: "#0F766E" },
+  tabCount: {
+    minWidth: sw(18),
+    height: sw(18),
+    borderRadius: sw(9),
+    paddingHorizontal: 5,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#0F766E",
+  },
+  tabCountText: { fontFamily: Fonts.bold, fontSize: sf(10), color: "#FFFFFF" },
+  confirmBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15,23,42,0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: sw(20),
+  },
+  confirmCard: {
+    width: "100%",
+    backgroundColor: "#FFFFFF",
     borderRadius: sw(18),
     padding: sw(18),
-    marginBottom: sw(14),
+  },
+  reasonInput: { minHeight: sw(88), textAlignVertical: "top" },
+  reasonError: {
+    fontFamily: Fonts.medium,
+    fontSize: sf(12),
+    color: "#B91C1C",
+    marginTop: -sw(4),
+    marginBottom: sw(8),
+  },
+  hero: {
+    backgroundColor: "#F0FDFA",
+    borderRadius: sw(18),
+    padding: sw(16),
+    marginBottom: sw(16),
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#CCFBF1",
   },
   heroEyebrow: {
     fontFamily: Fonts.semiBold,
     fontSize: sf(11),
-    color: "rgba(255,255,255,0.72)",
-    letterSpacing: 1.1,
+    color: "#0F766E",
+    letterSpacing: 0.4,
     textTransform: "uppercase",
   },
-  heroTitle: { fontFamily: Fonts.bold, fontSize: sf(26), color: "#FFFFFF", marginTop: sw(6) },
+  heroTitle: {
+    marginTop: sw(6),
+    fontFamily: Fonts.bold,
+    fontSize: sf(22),
+    color: "#0F172A",
+  },
   heroBody: {
+    marginTop: sw(4),
     fontFamily: Fonts.regular,
     fontSize: sf(13),
-    color: "rgba(255,255,255,0.86)",
-    marginTop: sw(8),
-    lineHeight: sf(19),
+    color: "#64748B",
+    lineHeight: sf(18),
   },
-  statRow: { flexDirection: "row", marginTop: sw(14) },
-  statChip: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: sw(6),
-    backgroundColor: "rgba(255,255,255,0.14)",
-    borderRadius: sw(999),
-    paddingHorizontal: sw(12),
-    paddingVertical: sw(6),
+  list: { gap: sw(10) },
+  footer: {
+    paddingHorizontal: sw(16),
+    paddingTop: sw(12),
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
   },
-  statLabel: { fontFamily: Fonts.medium, fontSize: sf(12), color: "#FFFFFF" },
   cta: {
-    flexDirection: "row",
+    backgroundColor: "#0F766E",
+    borderRadius: sw(14),
+    minHeight: sw(48),
     alignItems: "center",
     justifyContent: "center",
+    flexDirection: "row",
     gap: sw(8),
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#D6E2F0",
-    paddingVertical: sw(13),
-    borderRadius: sw(14),
-    marginBottom: sw(14),
   },
-  ctaText: { fontFamily: Fonts.semiBold, fontSize: sf(14), color: "#1B4F8A" },
+  ctaText: { fontFamily: Fonts.semiBold, fontSize: sf(14), color: "#FFFFFF" },
   banner: {
     flexDirection: "row",
     alignItems: "center",
@@ -521,57 +790,63 @@ const styles = StyleSheet.create({
     marginBottom: sw(10),
   },
   bannerText: { flex: 1, fontFamily: Fonts.medium, fontSize: sf(13), color: "#B45309" },
-  empty: { alignItems: "center", paddingVertical: sw(32), gap: sw(8) },
-  emptyTitle: { fontFamily: Fonts.semiBold, fontSize: sf(16), color: "#334155" },
-  emptyBody: { fontFamily: Fonts.regular, fontSize: sf(14), color: "#64748B", textAlign: "center", paddingHorizontal: sw(16) },
+  empty: { alignItems: "center", paddingVertical: sw(40), gap: sw(8) },
+  emptyTitle: { fontFamily: Fonts.semiBold, fontSize: sf(16), color: "#0F172A" },
+  emptyBody: { fontFamily: Fonts.regular, fontSize: sf(13), color: "#64748B", textAlign: "center", paddingHorizontal: sw(24) },
   card: {
-    backgroundColor: "#fff",
+    backgroundColor: "#FFFFFF",
     borderRadius: sw(16),
-    borderWidth: 1,
-    borderColor: "#E6EEF6",
-    overflow: "hidden",
-    flexDirection: "row",
+    padding: sw(14),
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "#E2E8F0",
   },
-  cardAccent: { width: sw(5), backgroundColor: "#1B4F8A" },
-  cardBody: { flex: 1, padding: sw(14) },
-  cardTop: { flexDirection: "row", alignItems: "center", gap: sw(10) },
+  cardTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: sw(12),
+    marginBottom: sw(12),
+  },
   iconWrap: {
     width: sw(40),
     height: sw(40),
     borderRadius: sw(12),
-    backgroundColor: "#E8F0F7",
+    backgroundColor: "#F0FDFA",
     alignItems: "center",
     justifyContent: "center",
   },
-  unitNumber: { fontFamily: Fonts.bold, fontSize: sf(16), color: "#0F172A" },
-  unitMeta: { fontFamily: Fonts.regular, fontSize: sf(12), color: "#64748B", marginTop: sw(2) },
-  billPill: { borderRadius: sw(999), paddingHorizontal: sw(10), paddingVertical: sw(4) },
-  billPillText: { fontFamily: Fonts.semiBold, fontSize: sf(11) },
-  metaRow: { flexDirection: "row", flexWrap: "wrap", gap: sw(8), marginTop: sw(12) },
-  metaChip: {
+  unitNumber: { flex: 1, fontFamily: Fonts.bold, fontSize: sf(16), color: "#0F172A" },
+  detailPanel: {
+    borderRadius: sw(12),
+    backgroundColor: "#F8FAFC",
+    padding: sw(12),
+    gap: sw(10),
+  },
+  detailRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: sw(5),
-    backgroundColor: "#E8F0F7",
-    borderRadius: sw(999),
+    justifyContent: "space-between",
+    gap: sw(12),
+  },
+  detailBlock: { gap: sw(4) },
+  detailLabel: { fontFamily: Fonts.semiBold, fontSize: sf(12), color: "#475569" },
+  detailText: { fontFamily: Fonts.regular, fontSize: sf(13), color: "#334155", lineHeight: sf(18) },
+  detailMuted: { color: "#94A3B8", fontStyle: "italic" },
+  badge: {
+    borderRadius: 999,
     paddingHorizontal: sw(10),
-    paddingVertical: sw(5),
+    paddingVertical: sw(4),
+    flexShrink: 1,
   },
-  metaChipMuted: { backgroundColor: "#F1F5F9" },
-  metaChipText: { fontFamily: Fonts.medium, fontSize: sf(12), color: "#1B4F8A" },
-  emptyResidents: { fontFamily: Fonts.regular, fontSize: sf(12), color: "#94A3B8", marginTop: sw(10) },
-  roster: { marginTop: sw(10), gap: sw(8) },
-  rosterRow: { flexDirection: "row", alignItems: "center", gap: sw(8) },
-  avatar: {
-    width: sw(28),
-    height: sw(28),
-    borderRadius: sw(14),
-    backgroundColor: "#E8F0F7",
+  badgeText: { fontFamily: Fonts.semiBold, fontSize: sf(11) },
+  moveRow: { marginTop: sw(12), flexDirection: "row", gap: sw(8) },
+  moveBtn: {
+    flex: 1,
+    borderRadius: sw(12),
+    backgroundColor: "#F0FDFA",
+    paddingVertical: sw(10),
     alignItems: "center",
-    justifyContent: "center",
   },
-  avatarText: { fontFamily: Fonts.bold, fontSize: sf(12), color: "#1B4F8A" },
-  rosterName: { fontFamily: Fonts.medium, fontSize: sf(13), color: "#0F172A" },
+  moveBtnText: { fontFamily: Fonts.semiBold, fontSize: sf(12), color: "#0F766E" },
   modalBackdrop: { flex: 1, backgroundColor: "rgba(15,23,42,0.45)", justifyContent: "flex-end" },
   modalCard: {
     backgroundColor: "#fff",

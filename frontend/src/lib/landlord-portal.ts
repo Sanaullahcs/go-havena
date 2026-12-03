@@ -2,22 +2,39 @@ import type { LandlordAccess } from "@/lib/api/landlord";
 
 export const LANDLORD_PORTAL_LOGIN_KEY = "havena_landlord_portal_login";
 
-/** Owner-only or approved landlord without active residency — no resident community tabs. */
+/** Approved rented or vacant ownership, with no resident home in this community. */
 export function isLandlordOnlyPortal(access: LandlordAccess | null | undefined): boolean {
-  if (!access) return false;
-  return Boolean(
-    access.owner_only
-    || (access.landlord_dashboard && !access.resident),
-  );
+  if (!access?.landlord_dashboard) return false;
+  return !access.resident;
 }
 
-const LANDLORD_ALLOWED_PREFIXES = ["/landlord", "/units", "/payments", "/profile", "/support", "/property"];
+const LANDLORD_ALLOWED_PREFIXES = ["/landlord", "/units", "/profile", "/messages", "/notifications"];
+
+/** Community and resident-app screens stay out of the property portal. */
+const LANDLORD_BLOCKED_PREFIXES = [
+  "/landlord/owned",
+  "/payments",
+  "/feed",
+  "/notices",
+  "/home",
+  "/wellness",
+  "/marketplace",
+  "/property",
+  "/support",
+];
 
 export function isLandlordPortalRoute(pathname: string): boolean {
   return landlordPortalPathAllowed(pathname);
 }
 
 export function landlordPortalPathAllowed(pathname: string): boolean {
+  if (
+    LANDLORD_BLOCKED_PREFIXES.some(
+      (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
+    )
+  ) {
+    return false;
+  }
   return LANDLORD_ALLOWED_PREFIXES.some(
     (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`),
   );

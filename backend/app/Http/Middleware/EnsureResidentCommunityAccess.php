@@ -9,9 +9,8 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Blocks resident social routes only when approved ownership exists and the
- * resident app is not open yet (live-here ownership with no residency).
- * Rented and vacant owners keep the resident app; do not treat them as owner-only.
+ * Owner-occupied and pending ownership never lock a member out of the resident app.
+ * The owner_only flag stays false; landlord routes are gated separately.
  */
 class EnsureResidentCommunityAccess
 {

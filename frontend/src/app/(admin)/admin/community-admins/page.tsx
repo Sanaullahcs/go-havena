@@ -29,7 +29,7 @@ import { PageLoader } from "@/components/shared/page-states";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { adminTableBusy, isAdminSearchPending, shouldSkipStalePageFetch } from "@/lib/admin/table-loading";
 import { confirmAction, confirmDeleteCommunityAdmin, confirmRejectWithReason, toastError, toastSuccess } from "@/lib/alert";
-import { apiError } from "@/lib/api/client";
+import { apiError, isApiTimeout, isReviewAlreadySettled } from "@/lib/api/client";
 import { ADMIN_TABLE_PAGE_SIZE } from "@/lib/admin/table-pagination";
 import { UtilityBillPreview } from "@/components/admin/utility-bill-preview";
 import { formatAccountContact, formatAccountDisplayName, formatDisplayEmail } from "@/lib/user/email-display";
@@ -68,6 +68,20 @@ function relDate(value?: string) {
 
 function communityFor(item: CommunityAdminApplicant) {
   return item.community_request;
+}
+
+async function settleCommunityAdminReview(
+  id: number,
+  status: "approved" | "rejected",
+  items: CommunityAdminApplicant[],
+): Promise<boolean> {
+  const subject = items.find((item) => item.id === id);
+  const fresh = await fetchCommunityAdmins({
+    status,
+    search: subject?.email,
+    per_page: 100,
+  });
+  return fresh.data.some((row) => row.id === id);
 }
 
 export default function CommunityAdminsPage() {
@@ -196,11 +210,22 @@ export default function CommunityAdminsPage() {
         await approveCommunityAdmin(id);
         toastSuccess("Community admin approved");
       }
+      setItems((current) => current.filter((item) => item.id !== id));
       setViewing((current) => (current?.id === id ? null : current));
       setStatus("approved");
       await load(true);
     } catch (err) {
-      toastError(apiError(err));
+      const settled =
+        (isApiTimeout(err) || isReviewAlreadySettled(err)) &&
+        (await settleCommunityAdminReview(id, "approved", items));
+      if (settled) {
+        toastSuccess(reapprove ? "Community admin re-approved" : "Community admin approved");
+        setItems((current) => current.filter((item) => item.id !== id));
+        setViewing((current) => (current?.id === id ? null : current));
+        setStatus("approved");
+      } else {
+        toastError(apiError(err));
+      }
     } finally {
       setBusyId(null);
     }
@@ -221,19 +246,22 @@ export default function CommunityAdminsPage() {
       const reason = String(r.value ?? "").trim();
       await rejectCommunityAdmin(id, reason);
       toastSuccess(revokeActive ? "Access revoked. Billing canceled." : "Application rejected");
-      setViewing((current) =>
-        current?.id === id
-          ? {
-              ...current,
-              community_admin_status: "rejected",
-              community_admin_rejection_reason: reason,
-            }
-          : current,
-      );
+      setItems((current) => current.filter((item) => item.id !== id));
+      setViewing((current) => (current?.id === id ? null : current));
       setStatus("rejected");
       await load(true);
     } catch (err) {
-      toastError(apiError(err));
+      const settled =
+        (isApiTimeout(err) || isReviewAlreadySettled(err)) &&
+        (await settleCommunityAdminReview(id, "rejected", items));
+      if (settled) {
+        toastSuccess(revokeActive ? "Access revoked. Billing canceled." : "Application rejected");
+        setItems((current) => current.filter((item) => item.id !== id));
+        setViewing((current) => (current?.id === id ? null : current));
+        setStatus("rejected");
+      } else {
+        toastError(apiError(err));
+      }
     } finally {
       setBusyId(null);
     }

@@ -27,6 +27,13 @@ export async function claimLandlordOwnership({ unit_number, is_new_unit, occupan
   return res.data ?? res;
 }
 
+export async function updateLandlordOccupancy(ownershipId, occupancy) {
+  return apiRequest(`/landlord/ownerships/${ownershipId}/occupancy`, {
+    method: "PATCH",
+    body: { occupancy },
+  });
+}
+
 export async function decideLandlordAdvisory(id, status, reason) {
   const res = await apiRequest(`/landlord/advisory-reviews/${id}`, {
     method: "POST",

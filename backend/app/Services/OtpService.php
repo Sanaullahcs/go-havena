@@ -33,28 +33,42 @@ class OtpService
         ]);
 
         if ($this->shouldSendMail()) {
-            try {
-                Mail::to($email)->send(new AuthOtpMail($code));
-            } catch (\Throwable $e) {
-                Log::error('Havena OTP mail failed', [
-                    'email' => $email,
-                    'error' => $e->getMessage(),
-                ]);
+            $deliver = function () use ($email, $code) {
+                try {
+                    Mail::to($email)->send(new AuthOtpMail($code));
+                } catch (\Throwable $e) {
+                    Log::error('Havena OTP mail failed', [
+                        'email' => $email,
+                        'error' => $e->getMessage(),
+                    ]);
 
-                // Local/dev SMTP outages must not block login — OTP is already stored.
-                // Showcase addresses are not real mailboxes; the stored code (and 221322)
-                // must still open the sign-in screen. Everyone else is told the email failed.
-                if ($this->requiresMailDelivery() && ! $this->usesKnownTestCode($email)) {
-                    throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
-                        'message' => 'We could not send a verification email. Please try again.',
-                        'code' => 'OTP_MAIL_FAILED',
-                    ], 503));
+                    Log::warning('Havena OTP continuing without email delivery', [
+                        'email' => $email,
+                        'environment' => app()->environment(),
+                    ]);
                 }
+            };
 
-                Log::warning('Havena OTP continuing without email delivery', [
-                    'email' => $email,
-                    'environment' => app()->environment(),
-                ]);
+            // Production still waits so a missing email can be reported.
+            // Everywhere else the code is already stored, so the OTP screen must not wait on SMTP.
+            if ($this->requiresMailDelivery()) {
+                try {
+                    Mail::to($email)->send(new AuthOtpMail($code));
+                } catch (\Throwable $e) {
+                    Log::error('Havena OTP mail failed', [
+                        'email' => $email,
+                        'error' => $e->getMessage(),
+                    ]);
+
+                    if (! $this->usesKnownTestCode($email)) {
+                        throw new \Illuminate\Http\Exceptions\HttpResponseException(response()->json([
+                            'message' => 'We could not send a verification email. Please try again.',
+                            'code' => 'OTP_MAIL_FAILED',
+                        ], 503));
+                    }
+                }
+            } else {
+                dispatch($deliver)->afterResponse();
             }
         }
 
@@ -183,7 +197,24 @@ class OtpService
         $mailer = (string) config('mail.default', 'log');
 
         // array/log drivers do not deliver real email — skip the send path.
-        return ! in_array($mailer, ['array', 'log'], true);
+        if (in_array($mailer, ['array', 'log'], true)) {
+            return false;
+        }
+
+        // An SMTP host with no password cannot deliver mail. Connecting anyway
+        // hangs the sign-in request until the browser times out.
+        if ($mailer === 'smtp' && ! app()->environment('production')) {
+            $password = trim((string) config('mail.mailers.smtp.password'));
+            if ($password === '') {
+                Log::warning('Havena OTP skipped email delivery because SMTP has no password', [
+                    'environment' => app()->environment(),
+                ]);
+
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /** Fail the OTP request when outbound mail cannot be delivered. */

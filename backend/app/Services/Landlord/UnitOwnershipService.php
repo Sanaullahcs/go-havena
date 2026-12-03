@@ -83,6 +83,7 @@ class UnitOwnershipService
 
         if ($row) {
             app(LandlordBillingContactService::class)->syncForUnit((int) $row->unit_id);
+            $this->syncLandlordEnabled((int) $row->user_id, (int) $row->community_id);
         }
     }
 
@@ -114,7 +115,8 @@ class UnitOwnershipService
     }
 
     /**
-     * Change occupancy on an approved ownership. Blocks live_here while other residents remain.
+     * Change occupancy on an approved ownership.
+     * A rented unit cannot move to living or vacant. Living still requires other residents to move out.
      * Moving off live_here ends the owner's residency on that unit only.
      */
     public function setOccupancy(int $ownershipId, int $userId, string $occupancy): void
@@ -129,9 +131,9 @@ class UnitOwnershipService
             ]);
         }
 
-        $this->assertLiveHereAllowed((int) $row->unit_id, $userId, $occupancy);
-
         $previous = (string) $row->occupancy;
+        $this->assertRentedStatusStays($previous, $occupancy);
+        $this->assertLiveHereAllowed((int) $row->unit_id, $userId, $occupancy);
         DB::table('unit_ownerships')->where('id', $ownershipId)->update([
             'occupancy' => $occupancy,
             'updated_at' => now(),
@@ -152,6 +154,8 @@ class UnitOwnershipService
         if (in_array($occupancy, [UnitOwnershipOccupancy::VACANT, UnitOwnershipOccupancy::RENTED], true)) {
             app(LandlordBillingContactService::class)->syncForUnit((int) $row->unit_id);
         }
+
+        $this->syncLandlordEnabled($userId, (int) $row->community_id);
 
         if ($occupancy === UnitOwnershipOccupancy::LIVE_HERE) {
             $unitNumber = (string) DB::table('units')->where('id', $row->unit_id)->value('unit_number');
@@ -181,16 +185,37 @@ class UnitOwnershipService
         string $occupancy,
         int $reviewedBy,
         ?string $proofUrl = null,
+        bool $preserveExistingPrimary = false,
     ): int {
         $id = $this->claim($communityId, $unitId, $userId, $occupancy, 'signup', $proofUrl);
         $this->approve($id, $reviewedBy);
         if ($occupancy === UnitOwnershipOccupancy::LIVE_HERE) {
-            $this->setPrimaryResidence($userId, $communityId, $unitId);
+            $profile = DB::table('user_community_landlord_profiles')
+                ->where('user_id', $userId)
+                ->where('community_id', $communityId)
+                ->first();
+            $keepCurrent = $preserveExistingPrimary
+                && $profile
+                && ! empty($profile->primary_residence_unit_id);
+            if (! $keepCurrent) {
+                $this->setPrimaryResidence($userId, $communityId, $unitId);
+            }
         } else {
             $this->setLandlordEnabled($userId, $communityId, true);
         }
 
         return $id;
+    }
+
+    private function assertRentedStatusStays(string $previous, string $occupancy): void
+    {
+        if ($previous !== UnitOwnershipOccupancy::RENTED || $occupancy === UnitOwnershipOccupancy::RENTED) {
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'occupancy' => 'You cannot change the status of this unit until the residents currently living in it have moved out.',
+        ]);
     }
 
     private function assertLiveHereAllowed(int $unitId, int $userId, string $occupancy): void
@@ -210,6 +235,15 @@ class UnitOwnershipService
                 'occupancy' => 'You cannot change the status of this unit until the residents currently living in it have moved out.',
             ]);
         }
+    }
+
+    /**
+     * The stored flag follows eligibility. A pending or owner-occupied record does not enable it.
+     */
+    public function syncLandlordEnabled(int $userId, int $communityId): void
+    {
+        $eligible = app(LandlordAccessService::class)->resolve($userId, $communityId)['landlord_dashboard'];
+        $this->setLandlordEnabled($userId, $communityId, $eligible);
     }
 
     public function setPrimaryResidence(int $userId, int $communityId, ?int $unitId): void

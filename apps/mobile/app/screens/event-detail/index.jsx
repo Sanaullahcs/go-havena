@@ -649,6 +649,7 @@ export default function EventDetailScreen() {
                       >
                         <UserAvatar
                           source={person.avatarUrl}
+                          userId={person.id}
                           name={person.name}
                           size={sw(32)}
                         />
@@ -700,6 +701,7 @@ export default function EventDetailScreen() {
                   </View>
                   <UserAvatar
                     source={person.avatarUrl}
+                    userId={person.id}
                     name={person.name}
                     size={sw(40)}
                   />
@@ -723,6 +725,7 @@ export default function EventDetailScreen() {
           <View style={styles.organizerCard}>
             <UserAvatar
               source={event.authorAvatar}
+              userId={event.authorId}
               name={event.authorName ?? t('events.communityAdmin')}
               size={sw(44)}
             />

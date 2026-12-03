@@ -54,6 +54,7 @@ function MyPostCard({ post, profileFields, onLike, onComment, onEdit, onDelete }
         <View style={styles.cardHeader}>
           <UserAvatar
             source={profileFields.avatarUrl}
+            userId={profileFields.userId}
             name={profileFields.displayName}
             size={sw(42)}
           />
@@ -362,6 +363,7 @@ export default function MyPosts() {
         <View style={styles.summaryCard}>
           <UserAvatar
             source={fields.avatarUrl}
+            userId={profile?.id}
             name={fields.displayName}
             size={sw(50)}
           />

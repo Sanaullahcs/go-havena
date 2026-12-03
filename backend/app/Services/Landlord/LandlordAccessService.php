@@ -2,7 +2,9 @@
 
 namespace App\Services\Landlord;
 
+use App\Models\User;
 use App\Services\UnitAssignmentService;
+use App\Services\UserActingContextService;
 use App\Support\Landlord\UnitOwnershipOccupancy;
 use App\Support\Landlord\UnitOwnershipStatus;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +28,9 @@ class LandlordAccessService
      *   primary_residence_unit_id: int|null,
      *   active_resident_unit_count: int,
      *   approved_ownership_count: int,
+     *   pending_ownership_count: int,
      *   landlord_unit_count: int,
+     *   owner_occupied_only: bool,
      *   owned_units: list<array<string, mixed>>,
      *   landlord_units: list<array<string, mixed>>
      * }
@@ -47,7 +51,6 @@ class LandlordAccessService
             ->where('community_id', $communityId)
             ->first();
 
-        $landlordEnabled = (bool) ($profile->landlord_enabled ?? false);
         $primaryResidenceUnitId = isset($profile->primary_residence_unit_id)
             ? (int) $profile->primary_residence_unit_id
             : null;
@@ -101,13 +104,19 @@ class LandlordAccessService
             }
         }
 
-        $hasApprovedOwnership = count($ownedUnits) > 0;
-        $landlordDashboard = $hasApprovedOwnership && count($landlordUnits) > 0;
-        // Resident app: live in a unit, or own a rented/vacant unit without living there.
+        $pendingOwnershipCount = (int) DB::table('unit_ownerships')
+            ->where('user_id', $userId)
+            ->where('community_id', $communityId)
+            ->where('status', UnitOwnershipStatus::PENDING)
+            ->count();
+
+        // Eligibility is for this community only. An approved rented or vacant unit
+        // here does not grant landlord access in any other community. Owning a unit
+        // and living in it (owner-occupied) stays on My Units.
+        $landlordDashboard = count($landlordUnits) > 0;
+        $ownerOccupiedOnly = count($ownedUnits) > 0 && ! $landlordDashboard;
         $resident = $membershipApproved && (count($activeResidents) > 0 || $landlordDashboard);
-        // Owner-only lockout is retired for non-resident owners. Keep the flag only for
-        // approved live-here ownership that still has no residency (not a resident app yet).
-        $ownerOnly = $hasApprovedOwnership && ! $resident;
+        $ownerOnly = false;
 
         if ($primaryResidenceUnitId === null && $resident && count($activeResidents) === 1) {
             $primaryResidenceUnitId = (int) $activeResidents[0]->id;
@@ -119,13 +128,80 @@ class LandlordAccessService
             'resident' => $resident,
             'landlord_dashboard' => $landlordDashboard,
             'owner_only' => $ownerOnly,
-            'landlord_enabled' => $landlordEnabled,
+            'landlord_enabled' => $landlordDashboard,
             'primary_residence_unit_id' => $primaryResidenceUnitId,
             'active_resident_unit_count' => count($activeResidents),
             'approved_ownership_count' => count($ownedUnits),
+            'pending_ownership_count' => $pendingOwnershipCount,
             'landlord_unit_count' => count($landlordUnits),
+            'owner_occupied_only' => $ownerOccupiedOnly,
             'owned_units' => $ownedUnits,
             'landlord_units' => $landlordUnits,
+        ];
+    }
+
+    /**
+     * Point the web dashboard at a community where this user has an approved
+     * rented or vacant unit. A community where they only live does not qualify.
+     */
+    public function prepareDashboardCommunity(User $user): void
+    {
+        $ids = $this->landlordCommunityIds((int) $user->id);
+        if ($ids === []) {
+            return;
+        }
+
+        $current = UserActingContextService::currentCommunityId($user);
+        $target = ($current && in_array($current, $ids, true)) ? $current : $ids[0];
+
+        if ((int) ($user->active_context_community_id ?? 0) === $target) {
+            return;
+        }
+
+        $user->active_context_community_id = $target;
+        $user->save();
+    }
+
+    /**
+     * Login and navigation use the active community only. Another community where
+     * the same person rents a unit does not make them a landlord here.
+     */
+    public function dashboardRoleFor(User $user): string
+    {
+        $activeId = UserActingContextService::currentCommunityId($user);
+        if ($activeId) {
+            return $this->resolve((int) $user->id, $activeId)['landlord_dashboard']
+                ? 'landlord'
+                : 'resident';
+        }
+
+        $landlordCommunities = $this->landlordCommunityIds((int) $user->id);
+
+        return count($landlordCommunities) === 1 ? 'landlord' : 'resident';
+    }
+
+    /**
+     * Snapshot for the community the user is acting in. Never a global role.
+     *
+     * @return array{community_id: int|null, landlord_dashboard: bool, owner_occupied_only: bool}
+     */
+    public function activeCommunitySummary(User $user): array
+    {
+        $communityId = UserActingContextService::currentCommunityId($user);
+        if (! $communityId) {
+            return [
+                'community_id' => null,
+                'landlord_dashboard' => false,
+                'owner_occupied_only' => false,
+            ];
+        }
+
+        $access = $this->resolve((int) $user->id, $communityId);
+
+        return [
+            'community_id' => $communityId,
+            'landlord_dashboard' => $access['landlord_dashboard'],
+            'owner_occupied_only' => $access['owner_occupied_only'],
         ];
     }
 

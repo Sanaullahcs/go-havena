@@ -229,7 +229,7 @@ export default function FamilyMemberDetailScreen() {
           showsVerticalScrollIndicator={false}
         >
           <View style={styles.heroCard}>
-            <ProfilePhotoAvatar avatarUrl={avatarUrl} size={sw(84)} />
+            <ProfilePhotoAvatar avatarUrl={avatarUrl} userId={user.id} size={sw(84)} />
             <Text style={styles.name}>{displayName}</Text>
             <View style={styles.chipRow}>
               <View style={[styles.chip, { backgroundColor: status.bg, borderColor: status.border }]}>

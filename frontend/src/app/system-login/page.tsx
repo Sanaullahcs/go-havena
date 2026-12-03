@@ -28,7 +28,18 @@ export default function SystemLoginPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.trim() || !password) return;
+    if (!email.trim()) {
+      setError("Email address is required.");
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setError("Please enter a valid email address.");
+      return;
+    }
+    if (!password) {
+      setError("Password is required.");
+      return;
+    }
     setError(null);
     setLoading(true);
     try {
@@ -49,7 +60,7 @@ export default function SystemLoginPage() {
   return (
     <>
       <main className="flex min-h-screen min-h-dvh items-center justify-center bg-[#f4f6fb] px-4 py-10">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200/80 bg-white p-8 shadow-lg shadow-slate-200/40">
+        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-8">
           <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-slate-400">Internal access</p>
           <h1 className="mt-2 text-[1.75rem] font-bold tracking-tight text-slate-900">
             Platform <em className="not-italic text-blue-600">sign in</em>

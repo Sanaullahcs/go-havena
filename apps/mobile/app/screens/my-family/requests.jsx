@@ -82,7 +82,7 @@ function PendingJoinRequestCard({ item, busyAction, disabled, onApprove, onRejec
         <Text style={styles.typePillText}>{fromFamilyAdd ? t("family.requests.addMember") : t("family.requests.joinRequest")}</Text>
       </View>
       <View style={styles.cardHeader}>
-        <ProfilePhotoAvatar avatarUrl={requester.avatar_url} size={sw(48)} />
+        <ProfilePhotoAvatar avatarUrl={requester.avatar_url} userId={requester.id} size={sw(48)} />
         <View style={styles.cardCopy}>
           <Text style={styles.name}>{requester.name ?? t("family.requests.resident")}</Text>
           {requester.unit_number ? (

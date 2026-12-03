@@ -41,7 +41,16 @@ class LandlordPortfolioService
             ->get()
             ->all();
 
-        $ownedUnits = $this->presentUnits($access['owned_units'] ?? [], $userId);
+        $ownedInput = array_map(
+            fn (array $row) => array_merge($row, ['unit_role' => 'owner']),
+            $access['owned_units'] ?? [],
+        );
+        $ownedUnits = $this->presentUnits($ownedInput, $userId);
+        $ownedIds = array_map(fn (array $row) => (int) $row['unit_id'], $ownedUnits);
+        $tenantUnits = $this->presentUnits(
+            $this->tenantUnits($userId, $communityId, $ownedIds),
+            $userId,
+        );
         $landlordUnitIds = [];
         foreach ($access['landlord_units'] as $row) {
             $landlordUnitIds[(int) $row['unit_id']] = true;
@@ -55,11 +64,21 @@ class LandlordPortfolioService
             'access' => $access,
             'pending_claims' => $pendingClaims,
             'owned_units' => $ownedUnits,
+            'tenant_units' => $tenantUnits,
             'landlord_units' => $landlordUnits,
             'advisory_reviews' => app(LandlordAdvisoryService::class)->pendingForLandlord($userId, $communityId),
             'dashboard_stats' => $this->dashboardStats($access, $userId, $communityId),
             'occupancy_graph' => $this->occupancyGraph($access, $userId, $communityId),
         ];
+    }
+
+    /**
+     * Owner-occupied units are repaired from My Units, not from the landlord dashboard.
+     */
+    public function healLiveHereOwnership(int $userId, int $communityId): void
+    {
+        $access = $this->access->resolve($userId, $communityId);
+        $this->ensureLiveHereBillingContact($userId, $communityId, $access['owned_units'] ?? []);
     }
 
     /**
@@ -127,6 +146,7 @@ class LandlordPortfolioService
         foreach ($rows as $row) {
             $unitId = (int) $row['unit_id'];
             $billingName = null;
+            $billingEmail = null;
             $storedBillingId = (int) (DB::table('units')->where('id', $unitId)->value('billing_contact_user_id') ?? 0);
             $billingId = $storedBillingId;
             if ($billingId < 1 && ($row['occupancy'] ?? '') === UnitOwnershipOccupancy::VACANT) {
@@ -136,9 +156,10 @@ class LandlordPortfolioService
                 $billingUser = DB::table('users')
                     ->leftJoin('profiles', 'profiles.user_id', '=', 'users.id')
                     ->where('users.id', $billingId)
-                    ->select('users.name', 'profiles.display_name')
+                    ->select('users.name', 'users.email', 'profiles.display_name')
                     ->first();
                 $billingName = $billingUser ? (string) ($billingUser->display_name ?: $billingUser->name) : null;
+                $billingEmail = $billingUser && $billingUser->email ? (string) $billingUser->email : null;
             }
             $isBillingContact = $storedBillingId === $userId;
             $outgoingTransfer = null;
@@ -149,7 +170,7 @@ class LandlordPortfolioService
                 'is_billing_contact' => $isBillingContact,
                 'outgoing_billing_transfer' => $outgoingTransfer,
                 'residents' => app(LandlordAdvisoryService::class)->roster($unitId),
-                'billing_contact' => $billingId > 0 ? ['id' => $billingId, 'name' => $billingName] : null,
+                'billing_contact' => $billingId > 0 ? ['id' => $billingId, 'name' => $billingName, 'email' => $billingEmail] : null,
                 'bill_status' => $this->summarizeBillStatus(
                     $unitId,
                     (string) $row['occupancy'],
@@ -159,6 +180,47 @@ class LandlordPortfolioService
         }
 
         return $presented;
+    }
+
+    /**
+     * Units this user lives in, but does not own.
+     *
+     * @param  list<int>  $ownedIds
+     * @return list<array<string, mixed>>
+     */
+    private function tenantUnits(int $userId, int $communityId, array $ownedIds): array
+    {
+        $ownedLookup = array_fill_keys($ownedIds, true);
+        $rows = [];
+        foreach (app(UnitAssignmentService::class)->findActiveUnitsForUser($userId, $communityId) as $unit) {
+            $unitId = (int) ($unit->id ?? 0);
+            if ($unitId < 1 || isset($ownedLookup[$unitId])) {
+                continue;
+            }
+            $rows[$unitId] = [
+                'unit_id' => $unitId,
+                'unit_number' => trim((string) ($unit->unit_number ?? '')),
+                'occupancy' => UnitOwnershipOccupancy::LIVE_HERE,
+                'unit_role' => 'tenant',
+                'resident_count' => 0,
+                'landlord_bill_status_only' => false,
+            ];
+        }
+        if ($rows === []) {
+            return [];
+        }
+
+        $counts = DB::table('unit_residents')
+            ->whereIn('unit_id', array_keys($rows))
+            ->where('status', UnitAssignmentService::RESIDENT_ACTIVE)
+            ->select('unit_id', DB::raw('count(*) as resident_count'))
+            ->groupBy('unit_id')
+            ->pluck('resident_count', 'unit_id');
+        foreach ($rows as $unitId => $row) {
+            $rows[$unitId]['resident_count'] = (int) ($counts[$unitId] ?? 0);
+        }
+
+        return array_values($rows);
     }
 
     /**
@@ -340,16 +402,78 @@ class LandlordPortfolioService
             ? 'Also living in unit '.implode(', ', array_filter($rentingElsewhere)).' as a resident (not your owned home).'
             : 'You are not currently living in a unit you rent from someone else in this community.';
 
+        $billingRows = DB::table('units')
+            ->where('community_id', $communityId)
+            ->where('billing_contact_user_id', $userId)
+            ->orderBy('unit_number')
+            ->get(['id', 'unit_number']);
+        $billingContactUnits = $billingRows
+            ->map(fn ($row) => trim((string) $row->unit_number))
+            ->filter()
+            ->values()
+            ->all();
+        $billingSummary = $this->billingSummary($billingRows->pluck('id')->map(fn ($id) => (int) $id)->all());
+
         return [
             'total_owned_units' => count($owned),
             'rented_units' => $rented,
             'vacant_units' => $vacant,
             'self_occupied_units' => $liveHere,
+            'billing_contact_unit_count' => count($billingContactUnits),
+            'billing_contact_unit_numbers' => $billingContactUnits,
+            'billing_summary' => $billingSummary,
             'tenant_status' => [
                 'is_also_tenant' => $isAlsoTenant,
                 'summary' => $summary,
                 'resident_unit_numbers' => array_values(array_filter($rentingElsewhere)),
             ],
+        ];
+    }
+
+    /**
+     * Bills on units where this user is the billing contact.
+     *
+     * @param  list<int>  $unitIds
+     * @return array{total_bills: int, paid_bills: int, pending_bills: int, outstanding_amount: string}
+     */
+    private function billingSummary(array $unitIds): array
+    {
+        $empty = [
+            'total_bills' => 0,
+            'paid_bills' => 0,
+            'pending_bills' => 0,
+            'outstanding_amount' => '0.00',
+        ];
+        if ($unitIds === [] || ! Schema::hasTable('unit_service_bills')) {
+            return $empty;
+        }
+
+        $paidStatuses = ['paid', 'acknowledged'];
+        $pendingStatuses = ['unpaid', 'overdue', 'pending', 'pending_verification'];
+        $bills = DB::table('unit_service_bills')
+            ->whereIn('unit_id', $unitIds)
+            ->get(['status', 'amount']);
+
+        $paid = 0;
+        $pending = 0;
+        $outstanding = 0.0;
+        foreach ($bills as $bill) {
+            $status = strtolower((string) ($bill->status ?? ''));
+            if (in_array($status, $paidStatuses, true)) {
+                $paid++;
+                continue;
+            }
+            if (in_array($status, $pendingStatuses, true)) {
+                $pending++;
+                $outstanding += (float) $bill->amount;
+            }
+        }
+
+        return [
+            'total_bills' => $paid + $pending,
+            'paid_bills' => $paid,
+            'pending_bills' => $pending,
+            'outstanding_amount' => number_format($outstanding, 2, '.', ''),
         ];
     }
 
@@ -364,27 +488,61 @@ class LandlordPortfolioService
 
         $payDetail = $viewOnly ? 'view_only' : 'owner_pays';
 
-        $latest = DB::table('unit_service_bills')
+        $openStatuses = ['unpaid', 'overdue', 'pending', 'pending_verification'];
+        $allBills = DB::table('unit_service_bills')
             ->where('unit_id', $unitId)
+            ->orderByDesc('billing_period')
             ->orderByDesc('id')
-            ->first();
+            ->get(['id', 'title', 'amount', 'due_date', 'status', 'billing_period', 'description', 'payment_date']);
+
+        $presentBill = function ($bill): array {
+            return [
+                'id' => (int) $bill->id,
+                'title' => (string) $bill->title,
+                'amount' => (string) $bill->amount,
+                'due_date' => $bill->due_date ? (string) $bill->due_date : null,
+                'status' => strtolower((string) $bill->status),
+                'billing_period' => $bill->billing_period ? (string) $bill->billing_period : null,
+                'description' => $bill->description ? (string) $bill->description : null,
+                'payment_date' => $bill->payment_date ? (string) $bill->payment_date : null,
+            ];
+        };
+
+        $generated = $allBills->map($presentBill)->values()->all();
+        $openBills = $allBills
+            ->filter(fn ($bill) => in_array(strtolower((string) $bill->status), $openStatuses, true))
+            ->sortBy(fn ($bill) => (string) ($bill->due_date ?? ''))
+            ->values();
+        $outstanding = $openBills->map($presentBill)->values()->all();
+        $outstandingAmount = $openBills->sum(fn ($bill) => (float) $bill->amount);
+        $latest = $allBills->sortByDesc('id')->first();
 
         if (! $latest) {
             return [
                 'label' => $occupancy === UnitOwnershipOccupancy::RENTED ? 'no_bills_yet' : 'no_bills',
                 'status' => null,
                 'detail' => $payDetail,
+                'outstanding_count' => 0,
+                'outstanding_amount' => '0.00',
+                'bills' => [],
+                'generated_bills' => [],
             ];
         }
 
         $raw = strtolower((string) ($latest->status ?? 'unpaid'));
-        $paidLike = in_array($raw, ['paid', 'acknowledged', 'pending_verification'], true);
-        $label = $paidLike ? 'paid' : ($raw === 'overdue' ? 'overdue' : 'unpaid');
+        $paidLike = in_array($raw, ['paid', 'acknowledged'], true) && $openBills->isEmpty();
+        $label = $openBills->contains(fn ($bill) => strtolower((string) $bill->status) === 'overdue')
+            ? 'overdue'
+            : ($paidLike ? 'paid' : ($openBills->isEmpty() ? 'paid' : 'unpaid'));
 
         return [
             'label' => $label,
             'status' => $raw,
             'detail' => $payDetail,
+            'outstanding_count' => count($outstanding),
+            'outstanding_amount' => number_format($outstandingAmount, 2, '.', ''),
+            'bills' => $outstanding,
+            'generated_bills' => $generated,
         ];
     }
 }

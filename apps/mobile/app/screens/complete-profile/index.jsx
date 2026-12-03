@@ -1503,6 +1503,7 @@ export default function CompleteProfile() {
                           id: unit.id,
                           unit_number: unit.unit_number,
                           resident_count: unit.resident_count ?? 0,
+                          has_homeowner: Boolean(unit.has_homeowner),
                         }));
                       }
                     : async () => []
@@ -1547,6 +1548,7 @@ export default function CompleteProfile() {
                           id: unit.id,
                           unit_number: unit.unit_number,
                           resident_count: unit.resident_count ?? 0,
+                          has_homeowner: Boolean(unit.has_homeowner),
                         }));
                       }
                     : async () => []

@@ -219,7 +219,7 @@ export default function FamilyMemberCard({
   return (
     <View style={styles.card}>
       <View style={styles.row}>
-        <ProfilePhotoAvatar avatarUrl={user.avatar_url} size={sw(36)} />
+        <ProfilePhotoAvatar avatarUrl={user.avatar_url} userId={user.id ?? member.user_id} size={sw(36)} />
         <View style={styles.copy}>
           <Text style={styles.name} numberOfLines={1}>
             {user.name ?? t("family.member")}

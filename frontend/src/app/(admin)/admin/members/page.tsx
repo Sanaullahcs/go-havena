@@ -60,7 +60,9 @@ import type { MemberInviteResult } from "@/lib/api/members";
 import { useTouchedFieldErrors } from "@/hooks/use-touched-field-errors";
 import {
   collectInviteUnitNumbers,
-  inviteMemberNameLiveError,
+  inviteMemberDisplayName,
+  inviteMemberFirstNameLiveError,
+  inviteMemberLastNameLiveError,
   inviteMemberUnitFieldError,
   inviteMemberUnitLiveError,
   validateSystemMemberInviteForm,
@@ -75,6 +77,7 @@ import {
   rejectUnitRegistrationPackage,
 } from "@/lib/api/property-services";
 import { hasFieldErrors, inputClass } from "@/lib/admin/form-validation-utils";
+import { composePersonName, splitPersonName } from "@/lib/admin/person-name";
 import { emptyPhoneField, type PhoneFieldState } from "@/lib/phone/format";
 
 const STATUS_META: Record<MembershipStatus, { tone: "green" | "amber" | "slate" | "red" | "blue"; label: string }> = {
@@ -179,7 +182,15 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [modal, setModal] = useState(false);
-  const [form, setForm] = useState({ name: "", email: "", unit: "", units: [""] as string[], communityId: "" });
+  const [form, setForm] = useState({
+    name: "",
+    firstName: "",
+    lastName: "",
+    email: "",
+    unit: "",
+    units: [""] as string[],
+    communityId: "",
+  });
   const [invitePhone, setInvitePhone] = useState<PhoneFieldState>(emptyPhoneField());
   const [phoneResetKey, setPhoneResetKey] = useState(0);
   const { touch, clearError, showError, setErrors, validateOnSubmit, resetTouched } = useTouchedFieldErrors();
@@ -220,7 +231,8 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
     [form, invitePhone, systemInviteWithoutUnit],
   );
   const canInvite = !hasFieldErrors(inviteLiveErrors);
-  const nameShownError = inviteMemberNameLiveError(form.name) || showError("name", inviteLiveErrors);
+  const firstNameShownError = inviteMemberFirstNameLiveError(form.firstName) || showError("firstName", inviteLiveErrors);
+  const lastNameShownError = inviteMemberLastNameLiveError(form.firstName, form.lastName) || showError("lastName", inviteLiveErrors);
   const primaryUnit = (form.units ?? [])[0] ?? form.unit;
   const unitShownError = inviteMemberUnitLiveError(primaryUnit) || showError("unit", inviteLiveErrors);
 
@@ -242,7 +254,13 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
     void lookupResidentForInvite(form.email.trim(), Number(form.communityId)).then((data) => {
       if (cancelled) return;
       if (data.auto_fill && data.name && data.phone) {
-        setForm((f) => ({ ...f, name: data.name! }));
+        const parts = splitPersonName(data.name);
+        setForm((f) => ({
+          ...f,
+          firstName: parts.firstName,
+          lastName: parts.lastName,
+          name: composePersonName(parts.firstName, parts.lastName),
+        }));
         setInvitePhone(phoneFieldFromE164(data.phone));
         setInvitePhoneE164(data.phone);
         setPhoneResetKey((k) => k + 1);
@@ -383,6 +401,8 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
       const match = defaultId ? communityRows.find((c) => c.id === defaultId) : null;
       setForm({
         name: "",
+        firstName: "",
+        lastName: "",
         email: "",
         unit: "",
         units: [""],
@@ -391,7 +411,7 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
     } catch (err) {
       toastError(apiError(err));
       setCommunities([]);
-      setForm({ name: "", email: "", unit: "", units: [""], communityId: "" });
+      setForm({ name: "", firstName: "", lastName: "", email: "", unit: "", units: [""], communityId: "" });
     } finally {
       setCommunitiesLoading(false);
     }
@@ -406,7 +426,7 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
     setPhoneResetKey((k) => k + 1);
     setInviteEmailStepError(null);
     resetInviteSteps();
-    setForm({ name: "", email: "", unit: "", units: [""], communityId: "" });
+    setForm({ name: "", firstName: "", lastName: "", email: "", unit: "", units: [""], communityId: "" });
   };
 
   const handleInviteEmailContinue = async () => {
@@ -416,10 +436,13 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
       setInviteEmailStepError(result.error);
       return;
     }
+    const parts = splitPersonName(result.name || composePersonName(form.firstName, form.lastName));
     setForm((f) => ({
       ...f,
       email: f.email.trim(),
-      name: result.name || f.name,
+      firstName: parts.firstName,
+      lastName: parts.lastName,
+      name: composePersonName(parts.firstName, parts.lastName),
     }));
     setInvitePhone(result.phone);
     setInvitePhoneE164(result.phone.e164);
@@ -1178,24 +1201,54 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
                 ) : null}
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
-                <div className="sm:col-span-2">
+                <div>
                   <label className="nl-label">
-                    Full Name <span className="text-red-500">*</span>
+                    First name <span className="text-red-500">*</span>
                   </label>
                   <ClearableInput
                     readOnly={inviteProfileLocked}
-                    value={form.name}
+                    value={form.firstName}
                     onChange={(e) => {
                       if (inviteProfileLocked) return;
-                      clearError("name");
-                      setForm((f) => ({ ...f, name: e.target.value }));
+                      clearError("firstName");
+                      const firstName = e.target.value;
+                      setForm((f) => ({
+                        ...f,
+                        firstName,
+                        name: composePersonName(firstName, f.lastName),
+                      }));
                     }}
-                    onBlur={() => touch("name")}
-                    className={inputClass(nameShownError, "nl-input mt-1.5")}
-                    placeholder="e.g. Sarah Mitchell"
+                    onBlur={() => touch("firstName")}
+                    className={inputClass(firstNameShownError, "nl-input mt-1.5")}
+                    placeholder="Sarah"
                   />
-                  {nameShownError ? (
-                    <p className="mt-1 text-xs text-red-600">{nameShownError}</p>
+                  {firstNameShownError ? (
+                    <p className="mt-1 text-xs text-red-600">{firstNameShownError}</p>
+                  ) : null}
+                </div>
+                <div>
+                  <label className="nl-label">
+                    Last name <span className="text-red-500">*</span>
+                  </label>
+                  <ClearableInput
+                    readOnly={inviteProfileLocked}
+                    value={form.lastName}
+                    onChange={(e) => {
+                      if (inviteProfileLocked) return;
+                      clearError("lastName");
+                      const lastName = e.target.value;
+                      setForm((f) => ({
+                        ...f,
+                        lastName,
+                        name: composePersonName(f.firstName, lastName),
+                      }));
+                    }}
+                    onBlur={() => touch("lastName")}
+                    className={inputClass(lastNameShownError, "nl-input mt-1.5")}
+                    placeholder="Mitchell"
+                  />
+                  {lastNameShownError ? (
+                    <p className="mt-1 text-xs text-red-600">{lastNameShownError}</p>
                   ) : null}
                 </div>
                 {!systemInviteWithoutUnit ? (
@@ -1299,7 +1352,7 @@ export default function MembersPage({ mode = "community" }: { mode?: MembersPage
                 if (r.isConfirmed) {
                   setInviting(true);
                   try {
-                    const memberName = form.name;
+                    const memberName = inviteMemberDisplayName(form);
                     const memberEmail = form.email;
                     const unitNumbers = systemInviteWithoutUnit ? [] : collectInviteUnitNumbers(form);
                     const res = await inviteMember({

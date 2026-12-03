@@ -50,7 +50,7 @@ class LandlordController extends Controller
     public function enable(Request $request): JsonResponse
     {
         $communityId = $this->resolveCommunityId($request);
-        $this->ownerships->setLandlordEnabled((int) $request->user()->id, $communityId, true);
+        $this->ownerships->syncLandlordEnabled((int) $request->user()->id, $communityId);
 
         return response()->json([
             'message' => 'Landlord mode enabled for this community.',
@@ -102,7 +102,6 @@ class LandlordController extends Controller
             $data['proof_url'],
         );
 
-        $this->ownerships->setLandlordEnabled((int) $request->user()->id, $communityId, true);
         app(\App\Services\Landlord\LandlordOwnershipAdminNotifier::class)->notifyPendingClaim($ownershipId);
 
         return response()->json([
@@ -120,23 +119,43 @@ class LandlordController extends Controller
             'occupancy' => ['required', Rule::in(UnitOwnershipOccupancy::all())],
         ]);
 
-        $this->ownerships->setOccupancy($id, (int) $request->user()->id, $data['occupancy']);
+        $userId = (int) $request->user()->id;
+        $this->ownerships->setOccupancy($id, $userId, $data['occupancy']);
 
         $communityId = $this->resolveCommunityId($request);
+        $portfolio = $this->portfolio->portfolio($userId, $communityId);
+        $stillEligible = (bool) ($portfolio['access']['landlord_dashboard'] ?? false)
+            || $this->access->landlordCommunityIds($userId) !== [];
+        $revoked = ! $stillEligible;
+        $portfolio['landlord_access_revoked'] = $revoked;
+
+        if ($revoked) {
+            $current = $request->user()->currentAccessToken();
+            if ($current) {
+                $current->delete();
+            }
+            $request->user()->tokens()->delete();
+        }
 
         return response()->json([
-            'message' => 'Occupancy updated.',
-            'data' => $this->portfolio->portfolio((int) $request->user()->id, $communityId),
+            'message' => $revoked
+                ? 'You no longer have an approved rented or vacant unit, so Landlord access has ended.'
+                : 'Occupancy updated.',
+            'landlord_access_revoked' => $revoked,
+            'data' => $portfolio,
         ]);
     }
 
     public function advisoryIndex(Request $request): JsonResponse
     {
         $communityId = $this->resolveCommunityId($request);
-        $rows = app(\App\Services\Landlord\LandlordAdvisoryService::class)
-            ->pendingForLandlord((int) $request->user()->id, $communityId);
+        $history = app(\App\Services\Landlord\LandlordAdvisoryService::class)
+            ->historyForLandlord((int) $request->user()->id, $communityId);
 
-        return response()->json(['data' => $rows]);
+        return response()->json([
+            'data' => $history['requests'],
+            'meta' => $history['summary'],
+        ]);
     }
 
     public function advisoryDecide(Request $request, int $id): JsonResponse

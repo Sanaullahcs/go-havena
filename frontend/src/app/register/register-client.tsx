@@ -18,16 +18,10 @@ import {
 } from "@/lib/auth/session";
 import { handleLoginError } from "@/lib/auth/login-error";
 import { OTP_RESEND_LOCK_SECONDS } from "@/lib/auth/otp-config";
-import {
-  AuthBackLink,
-  AuthErrorBanner,
-  AuthStepDots,
-  CommunityAuthTabs,
-} from "@/components/auth/auth-form-shell";
+import { AuthBackLink, AuthErrorBanner } from "@/components/auth/auth-form-shell";
+import { DashboardAuthCard } from "@/components/auth/dashboard-auth-card";
 import { OtpVerifyStep } from "@/components/auth/otp-verify-step";
 import { EmailSignInStep } from "@/components/auth/email-sign-in-step";
-import { CommunityAuthHero } from "@/components/auth/community-auth-hero";
-import { HavenaLockup } from "@/components/shared/havena-lockup";
 import { AuthLegalLinks } from "@/components/auth/auth-legal-links";
 import { communityAdminOnboardingPath } from "@/lib/admin/community-admin-onboarding";
 import {
@@ -50,6 +44,7 @@ import {
 } from "@/lib/auth/register-otp-challenge";
 import { normalizeOtpRateLimit } from "@/lib/auth/otp-rate-limit";
 import { useOtpResendLockMessage } from "@/hooks/use-otp-resend-lock-message";
+import { isOtpRequestRateLimitError, resolveOtpRequestLockSeconds } from "@/lib/auth/otp-send-errors";
 
 type OtpStep = "email" | "code";
 
@@ -72,7 +67,6 @@ export function RegisterPageClient({
   const planQuery = planHint
     ? `?plan=${encodeURIComponent(planHint)}&interval=${intervalHint}`
     : "";
-  const tabQuery = searchParams.toString() ? `?${searchParams.toString()}` : "";
   const billingReturnPath = planHint
     ? `/admin/billing?plan=${encodeURIComponent(planHint)}&interval=${intervalHint}`
     : "/admin/billing";
@@ -270,14 +264,13 @@ export function RegisterPageClient({
         }
         return;
       }
-      if (err instanceof ApiError && err.code === "OTP_RESEND_LOCKED") {
-        const limits = normalizeOtpRateLimit(err.rateLimit);
-        const lockSeconds =
-          limits.retryAfterSeconds > 0 ? limits.retryAfterSeconds : OTP_RESEND_LOCK_SECONDS;
+      if (isOtpRequestRateLimitError(err)) {
         setOtpRateLimit(err.rateLimit ?? null);
         setError(null);
-        startResendLock(lockSeconds);
-        void showOtpResendLockAlert(lockSeconds);
+        startResendLockFromError(err);
+        if (err.code === "OTP_RESEND_LOCKED") {
+          void showOtpResendLockAlert(resolveOtpRequestLockSeconds(err));
+        }
         return;
       }
       clearResendLock();
@@ -380,128 +373,97 @@ export function RegisterPageClient({
   };
 
   return (
-    <>
-      <div className="nl-login-split">
-        <CommunityAuthHero
-          eyebrow="Community admin"
-          title="Open the neighborhood"
-          subtitle="to the people who live there."
-          body="One admin account for the board. A private app for every resident."
-        />
-
-        <div className="nl-login-panel">
-          <span className="nl-login-panel__accent hidden lg:block" aria-hidden />
-
-          <div className="nl-login-topbar">
-            <Link href={`/login${planQuery}`} className="nl-login-resident-link ml-auto">
-              Already have an account? Sign in →
-            </Link>
-          </div>
-
-          <div className="nl-login-form-wrap">
-            <div className="nl-login-brand nl-login-brand--form mb-6">
-              <HavenaLockup size={52} nameClassName="nl-login-brand__name" />
-            </div>
-
-            {otpStep === "email" ? (
-              <CommunityAuthTabs active="register" query={tabQuery} />
-            ) : (
-              <AuthBackLink
-                onClick={() => {
-                  forgetChallenge();
-                  setError(null);
-                  clearResendLock();
-                }}
-              >
-                Back to email
-              </AuthBackLink>
-            )}
-
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <h1 className="nl-login-title">
-                  {otpStep === "code" ? (
-                    <>
-                      Verify <em>code</em>
-                    </>
-                  ) : (
-                    <>
-                      Register as <em>community admin</em>
-                    </>
-                  )}
-                </h1>
-                <p className="nl-login-subtitle">
-                  {otpStep === "code"
-                    ? "Enter the six-digit code we emailed you"
-                    : planHint
-                      ? `Next you will set up your community and continue with ${planHint}`
-                      : "Enter your work email and we will send a one-time code."}
-                </p>
-              </div>
-              <AuthStepDots step={communityStep} />
-            </div>
-
-            {bannerError ? (
-              <div className="mt-4">
-                <AuthErrorBanner message={bannerError} />
-              </div>
-            ) : null}
-
-            {otpStep === "email" && referralCode && !bannerError ? (
-              <div className="mt-4 rounded-xl border border-teal-200 bg-teal-50 px-3.5 py-2.5 text-[13px] text-teal-900">
-                Referral code <span className="font-semibold">{referralCode}</span> will be applied when you create your account.
-              </div>
-            ) : null}
-
-            {otpStep === "email" ? (
-              <EmailSignInStep
-                email={email}
-                onEmailChange={(value) => {
-                  setEmail(value);
-                  setError(null);
-                  clearResendLock();
-                }}
-                onFocus={() => setEmailFocused(true)}
-                onBlur={() => setEmailFocused(false)}
-                onSubmit={handleSendOtp}
-                sending={otpSending}
-                disabled={otpSendingLocked || !isValidEmailAddress(email)}
-                submitLabel="Create account"
-                error={
-                  emailFocused && email.trim() && !isValidEmailAddress(email)
-                    ? EMAIL_FORMAT_MESSAGE
-                    : null
-                }
-              />
-            ) : (
-              <OtpVerifyStep
-                destination={email.trim()}
-                otp={otp}
-                onOtpChange={(value) => {
-                  setOtp(value);
-                  setError(null);
-                  clearResendLock();
-                }}
-                onVerify={verifyOtp}
-                onResend={resendOtp}
-                sending={otpSending}
-                verifying={loading}
-                error={Boolean(bannerError)}
-                initialRateLimit={otpRateLimit}
-                extendResendCooldown={extendOtpResendCooldown}
-                expiresAt={otpExpiresAt}
-                expiresInSeconds={otpExpiresInSeconds}
-                onExpired={() => {
-                  clearResendLock();
-                  forgetChallenge();
-                }}
-              />
-            )}
-            <AuthLegalLinks className="mt-4" />
-          </div>
+    <DashboardAuthCard
+      eyebrow="Community admin"
+      title={otpStep === "code" ? "Enter your code" : "Create your account"}
+      subtitle={
+        otpStep === "code"
+          ? "Enter the six-digit code we emailed you."
+          : planHint
+            ? `Next you will set up your community and continue with ${planHint}.`
+            : "Registration is only for community admins. Landlords and residents join through their community."
+      }
+      step={communityStep}
+      footer={
+        otpStep === "email" ? (
+          <Link href={`/login${planQuery}`} className="font-semibold text-[#0F766E] hover:text-[#0D655E]">
+            Already have an account? Sign in
+          </Link>
+        ) : null
+      }
+    >
+      {otpStep === "code" ? (
+        <div className="mt-4">
+          <AuthBackLink
+            onClick={() => {
+              forgetChallenge();
+              setError(null);
+              clearResendLock();
+            }}
+          >
+            Back to email
+          </AuthBackLink>
         </div>
-      </div>
-    </>
+      ) : null}
+
+      {bannerError ? (
+        <div className="mt-4">
+          <AuthErrorBanner message={bannerError} />
+        </div>
+      ) : null}
+
+      {otpStep === "email" && referralCode && !bannerError ? (
+        <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[13px] text-slate-700">
+          Referral code <span className="font-semibold text-slate-900">{referralCode}</span> will be applied when you create your account.
+        </div>
+      ) : null}
+
+      {otpStep === "email" ? (
+        <EmailSignInStep
+          email={email}
+          onEmailChange={(value) => {
+            setEmail(value);
+            setError(null);
+            clearResendLock();
+          }}
+          onFocus={() => setEmailFocused(true)}
+          onBlur={() => setEmailFocused(false)}
+          onSubmit={handleSendOtp}
+          sending={otpSending}
+          disabled={otpSendingLocked || !isValidEmailAddress(email)}
+          submitLabel="Create account"
+          error={
+            emailFocused && email.trim() && !isValidEmailAddress(email)
+              ? EMAIL_FORMAT_MESSAGE
+              : null
+          }
+        />
+      ) : (
+        <OtpVerifyStep
+          destination={email.trim()}
+          otp={otp}
+          onOtpChange={(value) => {
+            setOtp(value);
+            setError(null);
+            clearResendLock();
+          }}
+          onVerify={verifyOtp}
+          onResend={resendOtp}
+          sending={otpSending}
+          verifying={loading}
+          error={Boolean(bannerError)}
+          initialRateLimit={otpRateLimit}
+          extendResendCooldown={extendOtpResendCooldown}
+          expiresAt={otpExpiresAt}
+          expiresInSeconds={otpExpiresInSeconds}
+          onExpired={() => {
+            clearResendLock();
+            forgetChallenge();
+          }}
+        />
+      )}
+      <AuthLegalLinks className="mt-4" />
+    </DashboardAuthCard>
   );
 }
 

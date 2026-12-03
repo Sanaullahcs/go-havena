@@ -27,14 +27,21 @@ import {
 } from "../../../services/property-services-api";
 import { uploadUtilityBill } from "../../../services/profile-api";
 import { getCommunityId } from "../../../services/auth-session";
-import { fetchLandlordAccess } from "../../../services/landlord-api";
+import { updateLandlordOccupancy } from "../../../services/landlord-api";
+import {
+  canMoveOutOfHome,
+  hasPendingOwnershipWhileLiving,
+  isWhereILive,
+  residenceRole,
+} from "../../../utils/unit-places";
 import { pickImage } from "../../../utils/pickImage";
 import { sf, sw } from "../../../utils/responsive";
 
-function occupancyPresentation(occupancy) {
-  if (occupancy === "live_here") return { bg: "#E8F0F7", text: "#1B4F8A", labelKey: "myUnits.occupancyLiveHere" };
-  if (occupancy === "rented") return { bg: "#F5F3FF", text: "#6D28D9", labelKey: "myUnits.occupancyRented" };
-  if (occupancy === "vacant") return { bg: "#F1F5F9", text: "#334155", labelKey: "myUnits.occupancyVacant" };
+function rolePresentation(role) {
+  if (role === "owner") return { bg: "#E7F8F4", text: "#0F766E", labelKey: "myUnits.roleOwner" };
+  if (role === "tenant") return { bg: "#E8F0F7", text: "#1B4F8A", labelKey: "myUnits.roleTenant" };
+  if (role === "pending") return { bg: "#FFFBEB", text: "#B45309", labelKey: "myUnits.rolePending" };
+  if (role === "rejected") return { bg: "#FEF2F2", text: "#B91C1C", labelKey: "myUnits.roleRejected" };
   return null;
 }
 
@@ -120,7 +127,6 @@ export default function MyUnitsScreen() {
   const [catalog, setCatalog] = useState([]);
   const [submitting, setSubmitting] = useState(false);
   const [keyboardHeight, setKeyboardHeight] = useState(0);
-  const [isLandlord, setIsLandlord] = useState(false);
 
   useEffect(() => {
     if (!requestOpen) {
@@ -141,6 +147,8 @@ export default function MyUnitsScreen() {
       setKeyboardHeight(0);
     };
   }, [requestOpen]);
+
+  const homeUnits = useMemo(() => units.filter((unit) => isWhereILive(unit)), [units]);
 
   const activeCount = useMemo(
     () => units.filter((u) => (u.association_status || "active") === "active").length,
@@ -174,18 +182,26 @@ export default function MyUnitsScreen() {
     [catalog, enrolledUnitNumbers],
   );
 
+  const selectedExistingUnit = useMemo(() => {
+    if (isNewUnit) return null;
+    const key = unitNumber.trim().toLowerCase();
+    return selectableCatalog.find((row) => String(row.unit_number ?? "").trim().toLowerCase() === key) ?? null;
+  }, [isNewUnit, selectableCatalog, unitNumber]);
+
+  const homeownerTaken = Boolean(selectedExistingUnit?.has_homeowner);
+
+  useEffect(() => {
+    if (homeownerTaken && residenceType !== "tenant") {
+      setResidenceType("tenant");
+    }
+  }, [homeownerTaken, residenceType]);
+
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
       const payload = await fetchMyUnits();
       setUnits(payload.units || []);
       setMeta(payload.meta || {});
-      try {
-        const access = await fetchLandlordAccess();
-        setIsLandlord(Boolean(access?.landlord_dashboard));
-      } catch {
-        setIsLandlord(false);
-      }
     } catch (err) {
       await showFailure(t("myUnits.title"), err);
     } finally {
@@ -285,6 +301,24 @@ export default function MyUnitsScreen() {
     );
   }
 
+  async function moveOut(unit, occupancy) {
+    const confirmed = await dialog.showConfirm(
+      t("myUnits.moveOutTitle"),
+      occupancy === "vacant" ? t("myUnits.moveOutVacantBody") : t("myUnits.moveOutRentBody"),
+      { confirmLabel: t("common.confirm"), cancelLabel: t("common.cancel") },
+    );
+    if (confirmed !== "confirm") return;
+
+    await runAction({
+      action: () => updateLandlordOccupancy(unit.ownership_id, occupancy),
+      successTitle: t("myUnits.movedOutTitle"),
+      successMessage: t("myUnits.movedOutBody"),
+      onSuccess: async () => {
+        await load({ silent: true });
+      },
+    });
+  }
+
   const canSubmitRequest =
     Boolean(unitNumber.trim()) &&
     Boolean(residenceType) &&
@@ -312,7 +346,7 @@ export default function MyUnitsScreen() {
         <View style={styles.hero}>
           <Text style={styles.heroEyebrow}>{t("myUnits.eyebrow")}</Text>
           <Text style={styles.heroTitle}>
-            {t("myUnits.registeredCount", { count: units.length })}
+            {t("myUnits.registeredCount", { count: homeUnits.length })}
           </Text>
           <Text style={styles.heroBody}>{t("myUnits.subtitle")}</Text>
           {meta?.pending_initial_package ? (
@@ -325,7 +359,7 @@ export default function MyUnitsScreen() {
 
         {loading ? (
           <ActivityIndicator style={{ marginTop: sw(24) }} color="#0F766E" />
-        ) : units.length === 0 ? (
+        ) : homeUnits.length === 0 ? (
           <View style={styles.empty}>
             <Feather name="home" size={28} color="#94A3B8" />
             <Text style={styles.emptyTitle}>{t("myUnits.emptyTitle")}</Text>
@@ -333,13 +367,14 @@ export default function MyUnitsScreen() {
           </View>
         ) : (
           <View style={{ gap: sw(10) }}>
-            {units.map((unit) => {
+            {homeUnits.map((unit) => {
               const approvalKey = resolveApprovalStatus(unit);
-              const occupancy = occupancyPresentation(unit.occupancy);
+              const role = rolePresentation(residenceRole(unit));
               const approval = approvalPresentation(approvalKey);
               const residentsText = residentsSummary(unit, t);
               const billing = billingSummary(unit, t);
               const isRejected = approvalKey === "rejected";
+              const pendingOwnership = hasPendingOwnershipWhileLiving(unit);
               return (
                 <View key={`${unit.id}-${unit.unit_number}-${approvalKey}`} style={styles.card}>
                   <View style={styles.cardTop}>
@@ -351,10 +386,10 @@ export default function MyUnitsScreen() {
 
                   <View style={styles.detailPanel}>
                     <View style={styles.detailRow}>
-                      <Text style={styles.detailLabel}>{t("myUnits.occupancyLabel")}</Text>
-                      {occupancy ? (
-                        <View style={[styles.badge, { backgroundColor: occupancy.bg }]}>
-                          <Text style={[styles.badgeText, { color: occupancy.text }]}>{t(occupancy.labelKey)}</Text>
+                      <Text style={styles.detailLabel}>{t("myUnits.roleLabel")}</Text>
+                      {role ? (
+                        <View style={[styles.badge, { backgroundColor: role.bg }]}>
+                          <Text style={[styles.badgeText, { color: role.text }]}>{t(role.labelKey)}</Text>
                         </View>
                       ) : (
                         <Text style={styles.statusMissing}>{t("myUnits.statusMissing")}</Text>
@@ -412,6 +447,21 @@ export default function MyUnitsScreen() {
                       </Text>
                     </Pressable>
                   ) : null}
+
+                  {pendingOwnership ? (
+                    <Text style={styles.pendingNote}>{t("myUnits.ownershipPendingNote")}</Text>
+                  ) : null}
+
+                  {canMoveOutOfHome(unit) ? (
+                    <View style={styles.moveRow}>
+                      <Pressable style={styles.moveBtn} onPress={() => void moveOut(unit, "rented")}>
+                        <Text style={styles.moveBtnText}>{t("myUnits.rentOut")}</Text>
+                      </Pressable>
+                      <Pressable style={styles.moveBtn} onPress={() => void moveOut(unit, "vacant")}>
+                        <Text style={styles.moveBtnText}>{t("myUnits.leaveVacant")}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                 </View>
               );
             })}
@@ -419,21 +469,14 @@ export default function MyUnitsScreen() {
         )}
       </ScrollView>
 
-      <View style={[styles.footer, { paddingBottom: footerInset }]}>
-        <Pressable style={styles.secondaryCta} onPress={() => router.push("/screens/landlord")}>
-          <Feather name="layers" size={18} color="#0F766E" />
-          <Text style={styles.secondaryCtaText}>
-            {isLandlord ? t("myUnits.myProperties") : t("myUnits.becomeLandlord")}
-          </Text>
-        </Pressable>
-
-        {!meta?.pending_initial_package ? (
+      {!meta?.pending_initial_package ? (
+        <View style={[styles.footer, { paddingBottom: footerInset }]}>
           <Pressable style={styles.cta} onPress={() => void openRequest()}>
             <Feather name="plus" size={18} color="#FFF" />
             <Text style={styles.ctaText}>{t("myUnits.requestAnother")}</Text>
           </Pressable>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
 
       <Modal visible={requestOpen} animationType="slide" transparent onRequestClose={() => setRequestOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -505,7 +548,10 @@ export default function MyUnitsScreen() {
                           <Pressable
                             key={row.id}
                             style={[styles.catalogRow, selected && styles.catalogRowOn]}
-                            onPress={() => setUnitNumber(row.unit_number)}
+                            onPress={() => {
+                              setUnitNumber(row.unit_number);
+                              if (row.has_homeowner) setResidenceType("tenant");
+                            }}
                           >
                             <Text style={[styles.catalogText, selected && styles.catalogTextOn]}>
                               {row.unit_number}
@@ -520,8 +566,15 @@ export default function MyUnitsScreen() {
 
                 <View style={[styles.toggleRow, { marginTop: sw(8) }]}>
                   <Pressable
-                    style={[styles.toggle, residenceType === "homeowner" && styles.toggleOn]}
-                    onPress={() => setResidenceType("homeowner")}
+                    disabled={homeownerTaken}
+                    style={[
+                      styles.toggle,
+                      residenceType === "homeowner" && styles.toggleOn,
+                      homeownerTaken && { opacity: 0.45 },
+                    ]}
+                    onPress={() => {
+                      if (!homeownerTaken) setResidenceType("homeowner");
+                    }}
                   >
                     <Text style={[styles.toggleText, residenceType === "homeowner" && styles.toggleTextOn]}>
                       {t("myUnits.homeowner")}
@@ -536,6 +589,9 @@ export default function MyUnitsScreen() {
                     </Text>
                   </Pressable>
                 </View>
+                {homeownerTaken ? (
+                  <Text style={styles.catalogEmpty}>{t("myUnits.homeownerTaken")}</Text>
+                ) : null}
 
                 <Pressable
                   style={[styles.uploadRow, utilityFile?.uri ? styles.uploadRowAttached : null]}
@@ -739,20 +795,29 @@ const styles = {
     fontSize: sf(12),
     color: "#B91C1C",
   },
-  secondaryCta: {
-    backgroundColor: "#ECFDF5",
-    borderRadius: sw(14),
-    minHeight: sw(48),
-    alignItems: "center",
-    justifyContent: "center",
+  pendingNote: {
+    marginTop: sw(10),
+    fontFamily: Fonts.medium,
+    fontSize: sf(12),
+    color: "#B45309",
+  },
+  moveRow: {
+    marginTop: sw(12),
     flexDirection: "row",
     gap: sw(8),
+  },
+  moveBtn: {
+    flex: 1,
+    borderRadius: sw(12),
     borderWidth: 1,
     borderColor: "#99F6E4",
+    backgroundColor: "#F0FDFA",
+    paddingVertical: sw(10),
+    alignItems: "center",
   },
-  secondaryCtaText: {
+  moveBtnText: {
     fontFamily: Fonts.semiBold,
-    fontSize: sf(14),
+    fontSize: sf(12),
     color: "#0F766E",
   },
   cta: {
