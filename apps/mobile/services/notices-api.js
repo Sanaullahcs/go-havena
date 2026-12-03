@@ -6,6 +6,7 @@ import { guessImageMeta, uploadMultipartFile } from "../utils/upload-form-data";
 import { HOME_SECTION_CARD_LIMIT } from "../constants/home-sections";
 import {
   isNoticeExpiredForHome,
+  isPastUndatedNoticeForHome,
   isCarouselNotice,
   isEventStartPassed,
 } from "../utils/notice-home-expiry";
@@ -449,6 +450,7 @@ export function pickNeighborhoodCarousel(notices, limit = HOME_SECTION_CARD_LIMI
   return [...notices]
     .filter(isCarouselNotice)
     .filter((n) => !isNoticeExpiredForHome(n))
+    .filter((n) => !isPastUndatedNoticeForHome(n))
     .sort((a, b) => {
       const aAlert = a.isAlert || isAlertNotice(a) ? 1 : 0;
       const bAlert = b.isAlert || isAlertNotice(b) ? 1 : 0;

@@ -134,6 +134,7 @@ function FeedCardInner({
           <Pressable style={styles.authorRow} onPress={onProfile} hitSlop={6}>
             <UserAvatar
               source={post.user?.avatar}
+              userId={post.user?.id ?? post.user_id}
               name={authorName}
               size={sw(30)}
               style={styles.avatar}

@@ -7,9 +7,11 @@ import { canSwitchToAdminMode, clearSession, getUser } from "@/lib/auth/session"
 import { ResidentModeBar } from "@/components/portal/resident-mode-bar";
 import { NotificationBell, type AppNotification } from "@/components/shared/notification-bell";
 import { resolvePortalNotificationHref } from "@/lib/notifications/resolve-portal-notification-href";
+import { resolveLandlordNotificationHref } from "@/lib/notifications/resolve-landlord-notification-href";
 import { confirmAction } from "@/lib/alert";
 import { logout } from "@/lib/api/auth";
 import { formatAccountContact, formatAccountDisplayName } from "@/lib/user/email-display";
+import { useLandlordNavState } from "@/hooks/use-landlord-only-nav";
 
 const RESIDENT_NOTIFICATIONS: AppNotification[] = [
   { id: 1, type: "info", title: "Maintenance scheduled", body: "Your kitchen faucet repair is scheduled for today, 2–5 PM.", time: "5m ago", read: false },
@@ -31,6 +33,7 @@ export function PortalTopBar({
   const [open, setOpen] = useState(false);
   const dropRef = useRef<HTMLDivElement>(null);
   const user = getUser();
+  const { landlordPortalNav } = useLandlordNavState();
 
   useEffect(() => {
     const d = new Date();
@@ -70,7 +73,7 @@ export function PortalTopBar({
     if (r.isConfirmed) {
       await logout();
       clearSession();
-      router.replace("/resident-login");
+      router.replace("/login");
     }
   };
 
@@ -106,9 +109,11 @@ export function PortalTopBar({
 
             {/* Notification bell */}
             <NotificationBell
-              notifications={RESIDENT_NOTIFICATIONS}
-              accentColor="#059669"
-              resolveHref={resolvePortalNotificationHref}
+              notifications={landlordPortalNav ? undefined : RESIDENT_NOTIFICATIONS}
+              accentColor={landlordPortalNav ? "#0F766E" : "#059669"}
+              viewAllHref={landlordPortalNav ? "/notifications" : undefined}
+              propertyOnly={landlordPortalNav}
+              resolveHref={landlordPortalNav ? resolveLandlordNotificationHref : resolvePortalNotificationHref}
             />
 
             {/* Avatar + dropdown */}
@@ -166,14 +171,14 @@ export function PortalTopBar({
                     </Link>
 
                     <Link
-                      href="/support"
+                      href={landlordPortalNav ? "/messages" : "/support"}
                       onClick={() => setOpen(false)}
                       className="flex items-center gap-2.5 rounded-xl px-3 py-2 text-[13px] font-medium text-slate-700 transition hover:bg-emerald-50 hover:text-emerald-700 group"
                     >
                       <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-100 text-slate-500 transition group-hover:bg-emerald-100 group-hover:text-emerald-600">
                         <IcoSupport />
                       </span>
-                      Help &amp; Support
+                      {landlordPortalNav ? "Messages" : "Help & Support"}
                     </Link>
                   </div>
 

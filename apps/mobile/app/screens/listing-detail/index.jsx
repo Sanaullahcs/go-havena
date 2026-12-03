@@ -544,6 +544,7 @@ export default function ListingDetailScreen() {
             <UserAvatar
               name={listing.seller_name}
               source={resolveMediaUrl(listing.seller_avatar)}
+              userId={listing.user_id}
               size={44}
             />
             <View style={styles.sellerInfo}>

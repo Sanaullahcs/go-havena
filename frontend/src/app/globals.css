@@ -459,7 +459,8 @@ body {
   transition: transform 0.28s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .auth-mode-switch[data-active="system"] .auth-mode-switch__slider,
-.auth-mode-switch[data-active="register"] .auth-mode-switch__slider {
+.auth-mode-switch[data-active="register"] .auth-mode-switch__slider,
+.auth-mode-switch[data-active="landlord"] .auth-mode-switch__slider {
   transform: translateX(100%);
 }
 .auth-mode-switch__tab {
@@ -1802,6 +1803,30 @@ html.nl-scroll-locked .overflow-y-scroll {
 }
 .nl-picker-compact .nl-picker-text {
   font-size: 0.8125rem;
+}
+
+/* Occupancy / toolbar filter: trigger sits flush inside a segmented control */
+.nl-toolbar-select .nl-picker-trigger {
+  min-height: 2rem;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 0 0.5rem 0 0.625rem;
+}
+.nl-toolbar-select .nl-picker-trigger.has-value,
+.nl-toolbar-select .nl-picker-trigger:hover,
+.nl-toolbar-select .nl-picker-trigger.nl-picker-trigger-open {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.nl-toolbar-select .nl-picker-text {
+  font-size: 0.78125rem;
+  font-weight: 600;
+}
+.nl-toolbar-select .nl-picker-chevron {
+  color: #64748b;
 }
 
 /* Resident activity modal */
@@ -4301,6 +4326,214 @@ input[type="password"] {
   cursor: not-allowed !important;
   filter: none !important;
   box-shadow: none !important;
+}
+.nl-swal-confirm--teal {
+  background: linear-gradient(135deg, #0F766E, #14b8a6) !important;
+  box-shadow: 0 8px 18px rgba(15, 118, 110, 0.28) !important;
+}
+.nl-swal-popup--gate {
+  width: 27.5rem !important;
+  max-width: calc(100vw - 1.5rem) !important;
+  padding: 0 0 1.25rem !important;
+  border-radius: 1.6rem !important;
+  background: #fff !important;
+}
+.nl-swal-popup--gate::before { display: none; }
+.nl-swal-title--gate {
+  display: none !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  height: 0 !important;
+}
+.nl-swal-body--gate {
+  margin: 0 !important;
+  padding: 0 !important;
+  text-align: left !important;
+  overflow: visible !important;
+}
+.nl-swal-actions--gate {
+  width: auto !important;
+  margin: 0.15rem 1.35rem 0 !important;
+  padding: 0 !important;
+}
+.nl-swal-popup--gate .nl-swal-confirm {
+  width: 100%;
+  justify-content: center;
+  border-radius: 0.9rem !important;
+  min-height: 2.75rem;
+}
+.nl-swal-popup--gate .swal2-icon { display: none !important; }
+.nl-pass-sky {
+  position: relative;
+  height: 168px;
+  overflow: visible;
+  background:
+    radial-gradient(120px 80px at 82% 18%, rgba(246, 197, 107, 0.28), transparent 70%),
+    radial-gradient(160px 90px at 8% 100%, rgba(45, 212, 191, 0.35), transparent 72%),
+    linear-gradient(165deg, #071525 0%, #12345c 52%, #0F766E 140%);
+}
+.nl-pass-moon {
+  position: absolute;
+  top: 18px;
+  right: 28px;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: #f8f1dc;
+  box-shadow: 8px -4px 0 -2px #12345c;
+}
+.nl-pass-star {
+  position: absolute;
+  width: 3px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.85);
+}
+.nl-pass-star--a { top: 28px; left: 36px; }
+.nl-pass-star--b { top: 48px; left: 72px; opacity: 0.55; }
+.nl-pass-star--c { top: 22px; right: 86px; }
+.nl-pass-skyline {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  bottom: 0;
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+}
+.nl-pass-skyline > span {
+  flex: 1;
+  border-radius: 5px 5px 0 0;
+  background: rgba(8, 20, 40, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  padding: 7px 5px 0;
+  align-content: start;
+}
+.nl-pass-skyline i {
+  height: 5px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, 0.16);
+}
+.nl-pass-skyline i.lit { background: #f6c56b; box-shadow: 0 0 6px rgba(246, 197, 107, 0.7); }
+.nl-pass-phone {
+  position: absolute;
+  z-index: 2;
+  left: 50%;
+  bottom: -22px;
+  width: 74px;
+  height: 112px;
+  transform: translateX(-50%);
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 16px 30px rgba(7, 21, 37, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.nl-pass-notch {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  width: 22px;
+  height: 4px;
+  border-radius: 99px;
+  background: #e2e8f0;
+  transform: translateX(-50%);
+}
+.nl-pass-screen {
+  width: 46px;
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+}
+.nl-pass-screen span {
+  height: 16px;
+  border-radius: 4px;
+  background: #e7f8f4;
+}
+.nl-pass-screen span:nth-child(1) { background: #1B4F8A; }
+.nl-pass-screen span:nth-child(2) { background: #0F766E; }
+.nl-pass-key {
+  position: absolute;
+  right: -10px;
+  bottom: 14px;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  color: #0A2A43;
+  background: #f6c56b;
+  box-shadow: 0 6px 12px rgba(7, 21, 37, 0.25);
+}
+.nl-pass-body { padding: 2.15rem 1.35rem 0.35rem; text-align: left; }
+.nl-pass-kicker {
+  margin: 0;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #0F766E;
+}
+.nl-pass-title {
+  margin: 0.3rem 0 0;
+  font-size: 1.45rem;
+  line-height: 1.15;
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  color: #0A2A43;
+}
+.nl-pass-copy {
+  margin: 0.55rem 0 0;
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: #475569;
+}
+.nl-pass-routes {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.95rem;
+}
+.nl-pass-route {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.65rem 0.7rem;
+  border-radius: 0.85rem;
+  background: #f4f7fb;
+  border: 1px solid #e2e8f0;
+}
+.nl-pass-route--app {
+  background: #f3fbf8;
+  border-color: #c9efe4;
+}
+.nl-pass-route-mark {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: 0.65rem;
+  display: grid;
+  place-items: center;
+  color: #1B4F8A;
+  background: #fff;
+}
+.nl-pass-route--app .nl-pass-route-mark { color: #0F766E; }
+.nl-pass-route strong {
+  display: block;
+  font-size: 0.82rem;
+  color: #0A2A43;
+}
+.nl-pass-route div span {
+  display: block;
+  margin-top: 1px;
+  font-size: 0.74rem;
+  line-height: 1.35;
+  color: #64748b;
 }
 .nl-swal-popup--reject .swal2-validation-message {
   margin: 0.625rem 0 0 !important;

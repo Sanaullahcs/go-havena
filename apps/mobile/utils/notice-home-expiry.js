@@ -25,10 +25,47 @@ function parseClockTime(timeStr) {
   return { hour, minute };
 }
 
+function localDayKey(date) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function publishedDayKey(notice) {
+  const raw = notice?.publishedAt ?? notice?.published_at ?? notice?.createdAt ?? notice?.created_at;
+  if (!raw) return null;
+  if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : localDayKey(raw);
+
+  const str = String(raw).trim();
+  if (!str) return null;
+
+  let date = null;
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(str)) {
+    date = new Date(str);
+  } else {
+    const mysql = str.match(/^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/);
+    date = mysql
+      ? new Date(Date.UTC(Number(mysql[1]), Number(mysql[2]) - 1, Number(mysql[3]), Number(mysql[4]), Number(mysql[5]), 0))
+      : new Date(str);
+  }
+
+  return date && !Number.isNaN(date.getTime()) ? localDayKey(date) : null;
+}
+
+/**
+ * Home hero only. A notice with no schedule date still shows the day it was
+ * published. Once that day is over, it leaves the carousel and stays in the
+ * notices list.
+ */
+export function isPastUndatedNoticeForHome(notice, now = new Date()) {
+  if (noticeDayKey(notice?.eventDate ?? notice?.event_date)) return false;
+  const published = publishedDayKey(notice);
+  if (!published) return false;
+  return published < todayDayKey(now);
+}
+
 /**
  * True when a notice should leave Home after its schedule window ends.
- * A notice with no start date is an ongoing announcement and stays visible,
- * matching the notices list on the server.
+ * A notice with no start date is an ongoing announcement on the notices list.
+ * The home carousel also drops those once their publish day has passed.
  */
 export function isNoticeExpiredForHome(notice, now = new Date()) {
   const dayKey = noticeDayKey(notice?.eventDate ?? notice?.event_date);

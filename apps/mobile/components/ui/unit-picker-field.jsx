@@ -58,6 +58,7 @@ export default function UnitPickerField({
   required = false,
   loadUnits,
   createUnit,
+  onSelectUnit,
   unitMax = 50,
   validateNewUnit,
   containerStyle,
@@ -129,9 +130,13 @@ export default function UnitPickerField({
     else onChange?.(clean[0] ?? "");
   };
 
-  const selectUnit = (unitNumber) => {
+  const selectUnit = (unitNumber, unitRow = null) => {
     if (!multiple) {
-      onChange?.(unitNumber);
+      if (onSelectUnit) {
+        onSelectUnit(unitRow ?? { unit_number: unitNumber, has_homeowner: false });
+      } else {
+        onChange?.(unitNumber);
+      }
       close();
       return;
     }
@@ -158,6 +163,16 @@ export default function UnitPickerField({
     }
     if (!trimmed) return;
 
+    const existing = units.find(
+      (unit) => normalizeUnitNumber(unit.unit_number) === normalizeUnitNumber(trimmed),
+    );
+    if (existing) {
+      setShowCreate(false);
+      setNewUnit("");
+      selectUnit(existing.unit_number, existing);
+      return;
+    }
+
     setCreating(true);
     try {
       const created = await createUnit(trimmed.slice(0, unitMax));
@@ -168,7 +183,7 @@ export default function UnitPickerField({
       });
       setShowCreate(false);
       setNewUnit("");
-      selectUnit(row.unit_number);
+      selectUnit(row.unit_number, { ...row, has_homeowner: false });
     } catch (err) {
       showApiFailure(err, { title: t("unitPicker.addNew") });
     } finally {
@@ -353,7 +368,7 @@ export default function UnitPickerField({
                           <TouchableOpacity
                             key={String(unit.id ?? unit.unit_number)}
                             style={[styles.row, active && styles.rowActive]}
-                            onPress={() => selectUnit(unit.unit_number)}
+                            onPress={() => selectUnit(unit.unit_number, unit)}
                             activeOpacity={0.85}
                           >
                             <Text style={[styles.rowUnit, active && styles.rowUnitActive]} numberOfLines={1}>

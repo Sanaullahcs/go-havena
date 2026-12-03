@@ -25,6 +25,32 @@ export function otpResendLockUserMessage(seconds?: number | null): string {
   return `Too many code requests. Please try again in ${OTP_RESEND_LOCK_MINUTES} minutes.`;
 }
 
+/** Human-readable wait (e.g. `58s`, `2m 5s`) — aligned with mobile OTP banners. */
+export function formatOtpWaitDuration(totalSeconds: number): string {
+  const safe = Math.max(0, Math.floor(Number(totalSeconds) || 0));
+  if (safe >= 3600) {
+    const hours = Math.floor(safe / 3600);
+    const minutes = Math.floor((safe % 3600) / 60);
+    return minutes > 0 ? `${hours}h ${minutes}m` : `${hours} hour${hours === 1 ? "" : "s"}`;
+  }
+  if (safe >= 60) {
+    const minutes = Math.floor(safe / 60);
+    const remain = safe % 60;
+    return remain > 0 ? `${minutes}m ${remain}s` : `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  }
+  return `${safe}s`;
+}
+
+export function otpCooldownUserMessage(seconds: number): string {
+  return `Please wait ${formatOtpWaitDuration(Math.ceil(seconds))} before requesting another code.`;
+}
+
+export function otpVerifyLockUserMessage(seconds: number): string {
+  return `Too many failed attempts. Please try again in ${formatOtpWaitDuration(Math.ceil(seconds))}.`;
+}
+
+export type OtpLockBannerKind = "cooldown" | "resend_limit" | "security";
+
 export function formatOtpLockCountdown(totalSeconds: number): string {
   const safe = Math.max(0, totalSeconds);
   const hours = Math.floor(safe / 3600);
