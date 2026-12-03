@@ -522,14 +522,20 @@ class LifecycleMailService
         // SMTP to mail.gohavena.com can sit for longer than the web client waits.
         // Finish the approval or rejection first, then try the email.
         if ($this->shouldDeferDelivery()) {
-            dispatch(function () use ($type, $contextKey, $email, $mail, $throwOnFailure) {
+            app()->terminating(function () use ($type, $contextKey, $email, $mail) {
                 $this->deliveringNow = true;
                 try {
-                    $this->sendOnce($type, $contextKey, $email, $mail, $throwOnFailure);
+                    $this->sendOnce($type, $contextKey, $email, $mail, false);
+                } catch (Throwable $e) {
+                    Log::warning('Deferred transactional email failed', [
+                        'type' => $type,
+                        'email' => $email,
+                        'error' => $e->getMessage(),
+                    ]);
                 } finally {
                     $this->deliveringNow = false;
                 }
-            })->afterResponse();
+            });
 
             return true;
         }

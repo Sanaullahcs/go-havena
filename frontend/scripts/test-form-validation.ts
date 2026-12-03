@@ -1181,10 +1181,11 @@ console.log("\nProvision user validation");
   assertNoErrors(okExistingCommunity, "accepts existing unassigned community");
 
   const invalidResident = validateResidentForm(
-    { name: "A", email: "", phone: "", region_id: "", community_id: "" },
+    { firstName: "", lastName: "", email: "", phone: "", region_id: "", community_id: "" },
     emptyPhoneField(),
   );
-  assertHasError(invalidResident, "name", "resident name min");
+  assertHasError(invalidResident, "firstName", "resident first name required");
+  assertHasError(invalidResident, "lastName", "resident last name required");
   assertHasError(invalidResident, "phone", "resident phone");
   assertHasError(invalidResident, "community_id", "resident community");
 

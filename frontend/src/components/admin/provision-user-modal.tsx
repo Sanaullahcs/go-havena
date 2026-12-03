@@ -20,7 +20,7 @@ import { emptyPhoneField, phoneFieldFromE164, type PhoneFieldState } from "@/lib
 import {
   COMMUNITY_ADMIN_NAME_MAX,
 } from "@/lib/admin/community-admin-field-limits";
-import { composePersonName } from "@/lib/admin/person-name";
+import { composePersonName, splitPersonName } from "@/lib/admin/person-name";
 import {
   hasProvisionErrors,
   provisionInputClass,
@@ -53,7 +53,8 @@ const emptyAdminForm = {
 };
 
 const emptyResidentForm = {
-  name: "",
+  firstName: "",
+  lastName: "",
   email: "",
   phone: "",
   region_id: "" as number | "",
@@ -449,9 +450,12 @@ export function ProvisionUserModal({
         onCreated?.(res.data);
         onClose();
       } else {
+        const residentName = composePersonName(residentForm.firstName, residentForm.lastName);
         const res = await provisionAdminUser({
           type: "resident",
-          name: residentForm.name.trim(),
+          name: residentName,
+          first_name: residentForm.firstName.trim(),
+          last_name: residentForm.lastName.trim(),
           email: residentForm.email.trim(),
           phone: residentPhone.e164,
           region_id: Number(residentForm.region_id),
@@ -502,23 +506,29 @@ export function ProvisionUserModal({
       setResidentEmailStepError(result.error);
       return;
     }
+    const lookedUpName = splitPersonName(result.name);
     setResidentForm((f) => ({
       ...f,
       email: f.email.trim(),
-      name: result.name || f.name,
+      firstName: lookedUpName.firstName || f.firstName,
+      lastName: lookedUpName.lastName || f.lastName,
     }));
     setResidentPhone(result.phone);
     setResidentPhoneE164(result.phone.e164);
   };
 
-  const regionOptions = useMemo(
-    () =>
-      regions.map((region) => ({
-        value: String(region.id),
-        label: region.hierarchy_label?.trim() || region.title,
-      })),
-    [regions],
-  );
+  const regionOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const options: { value: string; label: string }[] = [];
+    for (const region of [...regions].sort((a, b) => a.id - b.id)) {
+      const label = (region.hierarchy_label?.trim() || region.title).trim();
+      const key = label.toLocaleLowerCase();
+      if (!label || seen.has(key)) continue;
+      seen.add(key);
+      options.push({ value: String(region.id), label });
+    }
+    return options;
+  }, [regions]);
 
   const communityOptions = useMemo(
     () => communities.map((community) => ({ value: String(community.id), label: community.name })),
@@ -546,7 +556,6 @@ export function ProvisionUserModal({
         ? "Start with the resident’s email address."
         : "Add a resident to an existing community.";
 
-  const nameValue = residentForm.name;
   const emailValue = type === "community_admin" ? adminForm.email : residentForm.email;
   const regionValue = type === "community_admin" ? adminForm.region_id : residentForm.region_id;
 
@@ -782,26 +791,76 @@ export function ProvisionUserModal({
                 </Field>
               </>
             ) : (
-              <Field label="Full name" required error={showValidationError("name")}>
-                <ClearableInput
-                  data-field="name"
-                  className={provisionInputClass(showValidationError("name"))}
-                  value={nameValue}
-                  maxLength={100}
-                  onFocus={() => focusField("name")}
-                  onBlur={() => {
-                    blurField("name");
-                    const next = validateResidentForm(residentForm, residentPhone);
-                    setErrors((prev) => ({ ...prev, name: next.name }));
-                  }}
-                  readOnly={residentProfileLocked}
-                  onChange={(e) => {
-                    if (residentProfileLocked) return;
-                    setResidentForm((f) => ({ ...f, name: e.target.value }));
-                  }}
-                  placeholder="e.g. Ahmed Hassan"
-                />
-              </Field>
+              <>
+                <Field label="First name" required error={showValidationError("firstName")}>
+                  <ClearableInput
+                    data-field="firstName"
+                    className={provisionInputClass(showValidationError("firstName"))}
+                    value={residentForm.firstName}
+                    maxLength={residentForm.firstName.length > adminNameMax ? undefined : adminNameMax}
+                    onFocus={() => focusField("firstName")}
+                    onBlur={() => {
+                      blurField("firstName");
+                      const next = validateResidentForm(residentForm, residentPhone);
+                      setErrors((prev) => ({
+                        ...prev,
+                        firstName: next.firstName,
+                        lastName: next.lastName,
+                      }));
+                    }}
+                    readOnly={residentProfileLocked && Boolean(residentForm.firstName.trim())}
+                    onChange={(e) => {
+                      if (residentProfileLocked && residentForm.firstName.trim()) return;
+                      clearFieldError("firstName");
+                      setResidentForm((f) => ({
+                        ...f,
+                        firstName: provisionNameCharacterLimit(f.firstName, e.target.value, adminNameMax),
+                      }));
+                    }}
+                    placeholder="Ahmed"
+                  />
+                </Field>
+                <Field label="Last name" required error={showValidationError("lastName")}>
+                  <ClearableInput
+                    data-field="lastName"
+                    className={provisionInputClass(showValidationError("lastName"))}
+                    value={residentForm.lastName}
+                    maxLength={residentForm.lastName.length > adminNameMax ? undefined : adminNameMax}
+                    onFocus={() => focusField("lastName")}
+                    onBlur={() => {
+                      blurField("lastName");
+                      const next = validateResidentForm(residentForm, residentPhone);
+                      setErrors((prev) => ({
+                        ...prev,
+                        firstName: next.firstName,
+                        lastName: next.lastName,
+                      }));
+                    }}
+                    readOnly={residentProfileLocked && Boolean(residentForm.lastName.trim())}
+                    onChange={(e) => {
+                      if (residentProfileLocked && residentForm.lastName.trim()) return;
+                      clearFieldError("lastName");
+                      setResidentForm((f) => ({
+                        ...f,
+                        lastName: provisionNameCharacterLimit(f.lastName, e.target.value, adminNameMax),
+                      }));
+                    }}
+                    placeholder="Hassan"
+                  />
+                  {composePersonName(residentForm.firstName, residentForm.lastName).length > 0 ? (
+                    <p
+                      className={[
+                        "mt-1.5 text-right text-[11px] tabular-nums",
+                        composePersonName(residentForm.firstName, residentForm.lastName).length > adminNameMax
+                          ? "text-red-600"
+                          : "text-slate-400",
+                      ].join(" ")}
+                    >
+                      {composePersonName(residentForm.firstName, residentForm.lastName).length} / {adminNameMax} combined
+                    </p>
+                  ) : null}
+                </Field>
+              </>
             )}
             {type === "community_admin" ? (
             <Field label="Email address" required error={showError("email") ? errors.email : undefined} className="sm:col-span-2">

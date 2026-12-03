@@ -51,7 +51,7 @@ class HavenaTransactionalMail extends Mailable
         );
         $inlineMap = array_intersect_key(EmailBrand::inlineImageMap(), array_flip($inlineCids));
 
-        $qrEmbed = null;
+        $embedQr = false;
         if (filled($this->highlightQrPayload)) {
             try {
                 if (filled($this->highlightCode)) {
@@ -65,7 +65,7 @@ class HavenaTransactionalMail extends Mailable
                     $this->highlightQrDataUri = $qr['data_uri'];
                     if ($qr['use_cid']) {
                         $this->highlightQrCidSrc = 'cid:invite-qr';
-                        $qrEmbed = ['bytes' => $qr['bytes'], 'mime' => $qr['mime']];
+                        $embedQr = true;
                     }
                 } elseif (! filled($this->highlightQrUrl)) {
                     Log::warning('Could not generate invite QR for email', [
@@ -77,7 +77,10 @@ class HavenaTransactionalMail extends Mailable
             }
         }
 
-        $this->withSymfonyMessage(function (Email $email) use ($inlineMap, $qrEmbed) {
+        // Rebuild the QR when the message is sent. Raw image bytes cannot ride
+        // along in a queued closure — they are not valid JSON and abort the request.
+        $qrPayload = $this->highlightQrPayload;
+        $this->withSymfonyMessage(function (Email $email) use ($inlineMap, $embedQr, $qrPayload) {
             foreach ($inlineMap as $cid => $filename) {
                 $path = public_path('images/email/'.$filename);
                 if (is_file($path)) {
@@ -85,13 +88,20 @@ class HavenaTransactionalMail extends Mailable
                 }
             }
 
-            if ($qrEmbed) {
-                $tmp = tempnam(sys_get_temp_dir(), 'havena-invite-qr-');
-                if ($tmp !== false && file_put_contents($tmp, $qrEmbed['bytes']) !== false) {
-                    $email->embedFromPath($tmp, 'invite-qr', $qrEmbed['mime']);
-                } else {
-                    $email->embed($qrEmbed['bytes'], 'invite-qr', $qrEmbed['mime']);
-                }
+            if (! $embedQr || ! filled($qrPayload)) {
+                return;
+            }
+
+            $qr = InviteCodeService::qrEmailImage($qrPayload);
+            if (! $qr || $qr['bytes'] === '') {
+                return;
+            }
+
+            $tmp = tempnam(sys_get_temp_dir(), 'havena-invite-qr-');
+            if ($tmp !== false && file_put_contents($tmp, $qr['bytes']) !== false) {
+                $email->embedFromPath($tmp, 'invite-qr', $qr['mime']);
+            } else {
+                $email->embed($qr['bytes'], 'invite-qr', $qr['mime']);
             }
         });
     }
