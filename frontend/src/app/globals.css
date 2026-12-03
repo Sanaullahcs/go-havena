@@ -567,6 +567,11 @@ body {
   box-shadow: 0 0 0 3px rgba(27, 79, 138, 0.12);
   outline: none;
 }
+.nl-input[aria-invalid="true"],
+.nl-input[aria-invalid="true"]:focus {
+  border-color: var(--color-red-300, #fca5a5);
+  box-shadow: 0 0 0 1px var(--color-red-100, #fee2e2);
+}
 .nl-clearable-control {
   max-width: 100%;
 }

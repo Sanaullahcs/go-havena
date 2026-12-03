@@ -10,6 +10,14 @@ import { useAnchoredPopover } from "@/components/ui/use-anchored-popover";
 import { apiError, apiFieldErrors } from "@/lib/api/client";
 import { hasFieldErrors, inputClass, validateEmailField, type FieldErrors } from "@/lib/admin/form-validation-utils";
 import {
+  STAFF_ALREADY_ON_LIST_MESSAGE,
+  canSubmitStaffForm,
+  isDuplicateStaffEmailError,
+  nextBlockedStaffEmail,
+  normalizeStaffEmail,
+  staffDuplicateEmailError,
+} from "@/lib/admin/staff-form-validation";
+import {
   STAFF_SKILLS,
   createStaff,
   fetchStaffResidents,
@@ -129,13 +137,19 @@ function StaffFormModalBody({
   const [touched, setTouched] = useState<Partial<Record<StaffField, boolean>>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [blockedStaffEmail, setBlockedStaffEmail] = useState<string | null>(null);
   const showCustomSpecialization = specializations.includes("other");
 
   const liveErrors = useMemo(
     () => validateStaffForm({ editing, source, residentId, name, email, phone, specializations, customSpecialization }),
     [editing, source, residentId, name, email, phone, specializations, customSpecialization],
   );
-  const canSubmit = !hasFieldErrors(liveErrors);
+  const duplicateEmailError = staffDuplicateEmailError(email, blockedStaffEmail);
+  const canSubmit = canSubmitStaffForm({
+    hasLiveFieldErrors: hasFieldErrors(liveErrors),
+    email,
+    blockedEmail: blockedStaffEmail,
+  });
 
   const loadResidents = useCallback(async (search: string, page: number, append: boolean) => {
     const token = ++residentRequest.current;
@@ -173,6 +187,8 @@ function StaffFormModalBody({
   const visibleNameError = name.trim()
     ? staffNameError(name) ?? undefined
     : (showError("name") ? errors.name : undefined);
+  const visibleEmailError = duplicateEmailError
+    ?? (showError("email") ? errors.email : undefined);
   const loadMoreResidents = () => {
     if (residentsLoading || residentPage >= residentLastPage) return;
     void loadResidents(residentQuery, residentPage + 1, true);
@@ -199,6 +215,7 @@ function StaffFormModalBody({
     setPhoneResetKey((key) => key + 1);
     setErrors({});
     setTouched({});
+    setBlockedStaffEmail(null);
   };
 
   const chooseResident = (resident: StaffResidentOption) => {
@@ -215,6 +232,8 @@ function StaffFormModalBody({
   const save = async () => {
     setSubmitAttempted(true);
     const nextErrors = validateStaffForm({ editing, source, residentId, name, email, phone, specializations, customSpecialization });
+    const duplicate = staffDuplicateEmailError(email, blockedStaffEmail);
+    if (duplicate) nextErrors.email = duplicate;
     setErrors(nextErrors);
     if (hasFieldErrors(nextErrors)) return;
     setBusy(true);
@@ -246,6 +265,16 @@ function StaffFormModalBody({
       onClose();
     } catch (err) {
       const fieldErrors = apiFieldErrors(err);
+      if (isDuplicateStaffEmailError(fieldErrors, err)) {
+        const blocked = normalizeStaffEmail(email);
+        setBlockedStaffEmail(blocked);
+        setErrors((prev) => ({
+          ...prev,
+          email: STAFF_ALREADY_ON_LIST_MESSAGE,
+        }));
+        setTouched((prev) => ({ ...prev, email: true }));
+        return;
+      }
       if (Object.keys(fieldErrors).length > 0) {
         setErrors((prev) => ({
           ...prev,
@@ -391,22 +420,33 @@ function StaffFormModalBody({
                   className={inputClass(visibleNameError, "nl-input min-h-11 w-full")}
                 />
               </Field>
-              <Field label="Email" required error={showError("email") ? errors.email : undefined}>
+              <Field label="Email" required error={visibleEmailError}>
                 <ClearableInput
                   type="email"
                   value={email}
                   disabled={editing}
                   onChange={(event) => {
-                    clearError("email");
-                    setEmail(event.target.value);
+                    const nextEmail = event.target.value;
+                    setEmail(nextEmail);
+                    const nextBlocked = nextBlockedStaffEmail(nextEmail, blockedStaffEmail);
+                    if (nextBlocked !== blockedStaffEmail) setBlockedStaffEmail(nextBlocked);
+                    if (!nextBlocked) clearError("email");
                   }}
                   onBlur={() => {
                     if (editing) return;
                     touch("email");
-                    setErrors((prev) => ({ ...prev, email: validateEmailField(email) ?? undefined }));
+                    const formatError = validateEmailField(email);
+                    setErrors((prev) => {
+                      const next = { ...prev };
+                      if (formatError) next.email = formatError;
+                      else if (!staffDuplicateEmailError(email, blockedStaffEmail)) delete next.email;
+                      else next.email = STAFF_ALREADY_ON_LIST_MESSAGE;
+                      return next;
+                    });
                   }}
                   placeholder="email@example.com"
-                  className={inputClass(showError("email") ? errors.email : undefined, "nl-input min-h-11 w-full disabled:bg-slate-50")}
+                  className={inputClass(visibleEmailError, "nl-input min-h-11 w-full disabled:bg-slate-50")}
+                  aria-invalid={Boolean(visibleEmailError) || undefined}
                 />
               </Field>
             </div>
@@ -526,7 +566,20 @@ function StaffFormModalBody({
 
         <div className="flex shrink-0 justify-end gap-2 border-t border-slate-100 bg-[#F8FAFC] px-5 py-3.5">
           <button type="button" className="nl-btn-secondary" onClick={onClose}>Cancel</button>
-          <button type="button" className="nl-btn-primary disabled:cursor-not-allowed disabled:opacity-50" disabled={busy || !canSubmit} onClick={() => void save()}>
+          <button
+            type="button"
+            className="nl-btn-primary disabled:cursor-not-allowed disabled:opacity-50"
+            disabled={busy || !canSubmit}
+            aria-disabled={busy || !canSubmit}
+            title={
+              duplicateEmailError
+                ? STAFF_ALREADY_ON_LIST_MESSAGE
+                : !canSubmit
+                  ? "Complete all required fields with valid values"
+                  : undefined
+            }
+            onClick={() => void save()}
+          >
             {busy ? "Saving…" : editing ? "Save" : "Add staff"}
           </button>
         </div>

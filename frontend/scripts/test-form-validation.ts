@@ -37,6 +37,7 @@ import {
   EMAIL_FORMAT_MESSAGE,
   EMAIL_LOCAL_PART_MAX,
   hasFieldErrors,
+  inputClass,
   isValidEmailAddress,
   validateEmailField,
 } from "../src/lib/admin/form-validation-utils";
@@ -77,6 +78,14 @@ import {
   guestStartFieldError,
   normalizeGuestInviteWindow,
 } from "../src/lib/admin/guest-invite-validation";
+import {
+  STAFF_ALREADY_ON_LIST_MESSAGE,
+  canSubmitStaffForm,
+  isDuplicateStaffEmailError,
+  nextBlockedStaffEmail,
+  normalizeStaffEmail,
+  staffDuplicateEmailError,
+} from "../src/lib/admin/staff-form-validation";
 import { parseDatetimeLocalValue } from "../src/lib/admin/datetime-local";
 import {
   GUEST_PERMISSION_REQUIRED_MESSAGE,
@@ -1629,6 +1638,72 @@ console.log("\nAgreement date validation");
     expiresAt: "11/28/2026",
   }, { timeZone: "Asia/Karachi", now: new Date("2026-11-01T12:00:00Z") });
   assert(!order.dueAt && !order.effectiveAt && !order.expiresAt, "month-first dates are ordered by calendar day");
+}
+
+console.log("\nStaff duplicate email validation");
+{
+  assert(
+    STAFF_ALREADY_ON_LIST_MESSAGE === "This person is already on your staff list.",
+    "uses the backend duplicate staff copy",
+  );
+  assert(
+    isDuplicateStaffEmailError({ email: "This person is already on your staff list." }),
+    "detects duplicate staff email field error",
+  );
+  assert(
+    isDuplicateStaffEmailError(
+      {},
+      { response: { data: { message: "This person is already on your staff list." } } },
+    ),
+    "detects duplicate staff email from top-level API message",
+  );
+  assert(
+    !isDuplicateStaffEmailError({ email: "Please enter a valid email address." }),
+    "does not treat format error as duplicate staff email",
+  );
+  assert(
+    !isDuplicateStaffEmailError({ phone: "This person is already on your staff list." }),
+    "does not treat other fields as duplicate staff email",
+  );
+  assert(normalizeStaffEmail("  Staff@Example.COM ") === "staff@example.com", "normalizes staff email");
+
+  const blocked = normalizeStaffEmail("staff@example.com");
+  assert(
+    staffDuplicateEmailError("staff@example.com", blocked) === STAFF_ALREADY_ON_LIST_MESSAGE,
+    "keeps duplicate error for the rejected email",
+  );
+  assert(
+    staffDuplicateEmailError("  Staff@Example.COM ", blocked) === STAFF_ALREADY_ON_LIST_MESSAGE,
+    "keeps duplicate error when only capitalization or spaces change",
+  );
+  assert(
+    staffDuplicateEmailError("other@example.com", blocked) === null,
+    "clears duplicate error for a different email",
+  );
+  assert(
+    nextBlockedStaffEmail("  Staff@Example.COM ", blocked) === blocked,
+    "keeps blocked email across capitalization and spaces",
+  );
+  assert(
+    nextBlockedStaffEmail("other@example.com", blocked) === null,
+    "clears blocked email when address changes",
+  );
+  assert(
+    !canSubmitStaffForm({ hasLiveFieldErrors: false, email: "staff@example.com", blockedEmail: blocked }),
+    "disables Add Staff while the blocked duplicate email remains entered",
+  );
+  assert(
+    canSubmitStaffForm({ hasLiveFieldErrors: false, email: "other@example.com", blockedEmail: null }),
+    "re-enables Add Staff when the email is unused and other fields are valid",
+  );
+  assert(
+    !canSubmitStaffForm({ hasLiveFieldErrors: true, email: "other@example.com", blockedEmail: null }),
+    "keeps Add Staff disabled when other required fields are invalid",
+  );
+  assert(
+    inputClass("error").includes("!border-red-300"),
+    "error input class uses important red border so .nl-input cannot hide it",
+  );
 }
 
 console.log(`\nResults: ${passed} passed, ${failed} failed\n`);
