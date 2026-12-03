@@ -28,6 +28,7 @@ class LoginController extends Controller
         ]);
 
         $attempt = ['password' => $credentials['password']];
+        $user = null;
 
         if (! empty($credentials['email'])) {
             $email = ContactIdentityService::normalizeEmail($credentials['email']);
@@ -44,19 +45,38 @@ class LoginController extends Controller
         }
 
         if (! Auth::attempt($attempt)) {
-            ActivityLogService::system(
-                'failed_login',
-                'Failed sign-in attempt',
-                'warning',
-                'User',
-                null,
-                [
-                    'module' => 'Auth',
-                    'status' => 'denied',
-                    'channel' => isset($attempt['email']) ? 'email' : 'phone',
-                    'identifier' => isset($attempt['email']) ? $attempt['email'] : 'phone',
-                ],
-            );
+            $known = $user ?? null;
+            if (! $known && isset($attempt['phone'])) {
+                $known = PhoneNormalizer::findUserByPhone($attempt['phone']);
+            }
+            $method = isset($attempt['email']) ? 'email' : 'phone';
+            $origin = ActivityLogService::requestOrigin($method, 'Sign-in failed');
+            $meta = array_merge($origin['meta'], [
+                'module' => 'Auth',
+                'status' => 'denied',
+                'channel' => $method,
+                'identifier' => isset($attempt['email']) ? $attempt['email'] : 'phone',
+            ]);
+            if ($known) {
+                ActivityLogService::user(
+                    'failed_login',
+                    $origin['sentence'],
+                    'User',
+                    (int) $known->id,
+                    'warning',
+                    (int) $known->id,
+                    $meta,
+                );
+            } else {
+                ActivityLogService::system(
+                    'failed_login',
+                    $origin['sentence'],
+                    'warning',
+                    'User',
+                    null,
+                    $meta,
+                );
+            }
 
             throw ValidationException::withMessages([
                 isset($attempt['email']) ? 'email' : 'phone' => ['Invalid credentials.'],
@@ -84,14 +104,15 @@ class LoginController extends Controller
         $tokenName = isset($attempt['phone']) ? 'mobile' : 'web-admin';
         $token = $user->createToken($tokenName)->plainTextToken;
 
+        $origin = ActivityLogService::requestOrigin($tokenName);
         ActivityLogService::user(
             'login',
-            'Signed in to Havena',
+            $origin['sentence'],
             null,
             null,
             'info',
             (int) $user->id,
-            ['channel' => $tokenName],
+            $origin['meta'],
         );
 
         $userPayload = (new UserResource($user))->resolve();
@@ -109,13 +130,15 @@ class LoginController extends Controller
     {
         $userId = $request->user()?->id;
         if ($userId) {
+            $origin = ActivityLogService::requestOrigin(null, 'Signed out');
             ActivityLogService::user(
                 'logout',
-                'Signed out of Havena',
+                $origin['sentence'],
                 null,
                 null,
                 'info',
                 (int) $userId,
+                $origin['meta'],
             );
         }
 

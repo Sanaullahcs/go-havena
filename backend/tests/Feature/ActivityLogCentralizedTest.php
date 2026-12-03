@@ -290,6 +290,48 @@ class ActivityLogCentralizedTest extends TestCase
         $this->assertGreaterThanOrEqual(2, (int) $page1->json('last_page'));
     }
 
+    public function test_activity_group_and_local_time_range_narrow_the_feed(): void
+    {
+        $world = $this->seedWorld();
+        Sanctum::actingAs($world['residentA']);
+
+        ActivityLogService::user('switched_community', 'Switched active community', 'Community', $world['communityA']->id, 'info', (int) $world['residentA']->id, [
+            'community_id' => $world['communityA']->id,
+            'module' => 'Auth',
+        ]);
+        ActivityLogService::user('notice_published', 'Published a notice', 'Notice', 1, 'info', (int) $world['residentA']->id, [
+            'community_id' => $world['communityA']->id,
+            'module' => 'Notice',
+        ]);
+
+        \Illuminate\Support\Facades\DB::table('activity_logs')
+            ->where('action', 'switched_community')
+            ->update(['created_at' => now()->subDays(12), 'updated_at' => now()->subDays(12)]);
+
+        Sanctum::actingAs($world['sa']);
+
+        $recent = $this->getJson('/api/v1/activity-logs?'.http_build_query([
+            'activity_group' => 'notices',
+            'occurred_from' => now()->subDay()->toIso8601String(),
+            'occurred_to' => now()->addMinute()->toIso8601String(),
+        ]));
+
+        $recent->assertOk();
+        $actions = collect($recent->json('data'))->pluck('action');
+        $this->assertTrue($actions->contains('notice_published'));
+        $this->assertFalse($actions->contains('switched_community'));
+
+        $oldSwitches = $this->getJson('/api/v1/activity-logs?'.http_build_query([
+            'activity_group' => 'switches',
+            'occurred_from' => now()->subDays(13)->toIso8601String(),
+            'occurred_to' => now()->subDays(11)->toIso8601String(),
+        ]));
+
+        $oldSwitches->assertOk();
+        $this->assertTrue(collect($oldSwitches->json('data'))->pluck('action')->contains('switched_community'));
+        $this->assertFalse(collect($oldSwitches->json('data'))->pluck('action')->contains('notice_published'));
+    }
+
     public function test_plaid_webhook_writes_system_activity_without_secrets(): void
     {
         $this->seedWorld();

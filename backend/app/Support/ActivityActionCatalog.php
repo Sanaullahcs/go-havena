@@ -139,6 +139,7 @@ class ActivityActionCatalog
         'api_forbidden' => 'Permission denied',
         'api_error' => 'API error',
         'job_failed' => 'Background job failed',
+        'switched_community' => 'Switched community',
         'switched_to_resident_mode' => 'Switched to Resident Mode',
         'switched_to_admin_mode' => 'Switched to Admin Mode',
         'family_created' => 'Created a family',
@@ -171,6 +172,21 @@ class ActivityActionCatalog
             $related = (string) $meta['name'];
         } elseif ($entityType && $entityId) {
             $related = "{$entityType} #{$entityId}";
+        }
+
+        if ($action === 'switched_community') {
+            $from = trim((string) ($meta['from_community_name'] ?? ''));
+            $to = trim((string) ($meta['to_community_name'] ?? $meta['community_name'] ?? ''));
+            $unit = trim((string) ($meta['unit_number'] ?? ''));
+            if ($from !== '' && $to !== '' && strcasecmp($from, $to) !== 0) {
+                $related = "{$from} → {$to}";
+            } elseif ($to !== '') {
+                $related = $to;
+            }
+            if ($unit !== '' && $related) {
+                $unitLabel = str_contains($unit, ',') ? 'Units' : 'Unit';
+                $related .= " · {$unitLabel} {$unit}";
+            }
         }
 
         $status = isset($meta['status']) ? (string) $meta['status'] : null;

@@ -253,14 +253,15 @@ class OtpController extends Controller
         $token = $user->createToken($tokenName)->plainTextToken;
 
         if ($intent === 'login') {
+            $origin = ActivityLogService::requestOrigin($tokenName);
             ActivityLogService::user(
                 'login',
-                'Signed in with email verification',
+                $origin['sentence'],
                 null,
                 null,
                 'info',
                 (int) $user->id,
-                ['channel' => $tokenName],
+                array_merge($origin['meta'], ['via' => 'Email code']),
             );
         }
 
@@ -280,13 +281,15 @@ class OtpController extends Controller
     {
         $userId = $request->user()?->id;
         if ($userId) {
+            $origin = ActivityLogService::requestOrigin(null, 'Signed out');
             ActivityLogService::user(
                 'logout',
-                'Signed out of Havena',
+                $origin['sentence'],
                 null,
                 null,
                 'info',
                 (int) $userId,
+                $origin['meta'],
             );
         }
 

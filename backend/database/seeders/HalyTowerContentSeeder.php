@@ -79,8 +79,40 @@ class HalyTowerContentSeeder extends Seeder
         $this->seedWellnessProgress();
         $this->seedGuestInvitations();
         $this->seedNotifications();
+        $this->seedServiceRequests();
+        $this->seedDashboardActivity();
 
         $this->command?->info('  Haly Tower content ready for community #'.$this->cid.'.');
+    }
+
+    /**
+     * Service-request chart and the recent-activity card. Safe to re-run on its own.
+     */
+    public function seedDashboardCards(): void
+    {
+        $community = $this->communityId
+            ? DB::table('communities')->where('id', $this->communityId)->first()
+            : DB::table('communities')->where('id', HalyTowerCommunitySeeder::seededCommunityId())->first();
+
+        if (! $community) {
+            $this->command?->error('HalyTowerContentSeeder: run HalyTowerCommunitySeeder first.');
+
+            return;
+        }
+
+        $this->cid = (int) $community->id;
+        $this->people = $this->resolvePeople();
+        $this->adminId = (int) ($this->people[HalyTowerCommunitySeeder::ADMIN_EMAIL] ?? 0);
+
+        if ($this->adminId === 0) {
+            $this->command?->error('HalyTowerContentSeeder: community admin not found.');
+
+            return;
+        }
+
+        $this->seedServiceRequests();
+        $this->seedDashboardActivity();
+        $this->command?->info('  Dashboard cards ready for community #'.$this->cid.'.');
     }
 
     /* ─────────────────────────── helpers ─────────────────────────── */
@@ -3704,5 +3736,252 @@ class HalyTowerContentSeeder extends Seeder
                 ],
             );
         }
+    }
+
+    /**
+     * Complaints spread across last month and the elapsed days of this month
+     * so the service-request chart, open count, and recent list all have rows.
+     */
+    private function seedServiceRequests(): void
+    {
+        if (! Schema::hasTable('complaints')) {
+            return;
+        }
+
+        $existing = DB::table('complaints')
+            ->where('community_id', $this->cid)
+            ->where('reference', 'like', 'HALY-SR-%')
+            ->pluck('id');
+
+        if ($existing->isNotEmpty()) {
+            foreach (['complaint_events', 'complaint_messages', 'complaint_attachments', 'complaint_reads', 'complaint_assignments'] as $table) {
+                if (Schema::hasTable($table)) {
+                    DB::table($table)->whereIn('complaint_id', $existing)->delete();
+                }
+            }
+            DB::table('complaints')->whereIn('id', $existing)->delete();
+        }
+
+        $units = DB::table('units')->where('community_id', $this->cid)->pluck('id', 'unit_number');
+        $names = DB::table('users')->whereIn('email', array_keys($this->people))->pluck('name', 'email');
+        $last = now()->copy()->subMonthNoOverflow()->startOfMonth();
+
+        $stories = [
+            ['email' => 'haly.resident@gohavena.com', 'unit' => 'A-1104', 'category' => 'plumbing', 'priority' => 'high', 'status' => 'closed', 'day' => 1, 'hour' => 9, 'title' => 'Kitchen sink trap leaking into the cabinet', 'body' => 'The trap under the kitchen sink in A-1104 has been dripping since Sunday. The cabinet floor is swollen.'],
+            ['email' => 'usman.haly@havena.app', 'unit' => 'A-706', 'category' => 'electrical', 'priority' => 'urgent', 'status' => 'resolved', 'day' => 3, 'hour' => 19, 'title' => 'Inverter misses the LESCO changeover', 'body' => 'When the grid drops, the inverter in A-706 does not pick up. The apartment goes dark for a full minute.'],
+            ['email' => 'saba.haly@havena.app', 'unit' => 'B-707', 'category' => 'building_maintenance', 'priority' => 'high', 'status' => 'resolved', 'day' => 5, 'hour' => 8, 'title' => 'Basement ramp drain backing up', 'body' => 'After the last rain the ramp drain at the B-wing entrance is holding water. Cars are driving through it.'],
+            ['email' => 'farah.haly@havena.app', 'unit' => 'A-1206', 'category' => 'lifts', 'priority' => 'normal', 'status' => 'resolved', 'day' => 7, 'hour' => 23, 'title' => 'A-wing lift doors stick on the 12th floor', 'body' => 'The doors pause half open on 12 and need a push. It has done this on the last three nights I have come in from the shift.'],
+            ['email' => 'kamran.haly@havena.app', 'unit' => 'B-604', 'category' => 'cleaning', 'priority' => 'low', 'status' => 'closed', 'day' => 8, 'hour' => 11, 'title' => 'Sixth-floor stairwell not mopped all week', 'body' => 'The B-wing landing outside 604 still has the dust from the paint work. It has not been mopped since Monday.'],
+            ['email' => 'ayesha.haly@havena.app', 'unit' => 'A-502', 'category' => 'landscaping', 'priority' => 'low', 'status' => 'resolved', 'day' => 10, 'hour' => 10, 'title' => 'Jasmine planter on the fifth-floor landing drying out', 'body' => 'The planter outside A-502 is not getting water. The soil is pulling away from the pot.'],
+            ['email' => 'hina.haly@havena.app', 'unit' => 'A-808', 'category' => 'noise_disturbance', 'priority' => 'normal', 'status' => 'in_progress', 'day' => 11, 'hour' => 7, 'title' => 'School van idling under the window from 6:40', 'body' => 'The Beaconhouse van sits with the engine on under A-808 every morning. The children are not even boarding until 6:55.'],
+            ['email' => 'bilal.haly@havena.app', 'unit' => 'A-902', 'category' => 'billing_payments', 'priority' => 'normal', 'status' => 'resolved', 'day' => 13, 'hour' => 15, 'title' => 'December maintenance receipt missing for A-902', 'body' => 'The transfer went through on the 2nd. The ledger still shows A-902 unpaid.'],
+            ['email' => 'nadia.haly@havena.app', 'unit' => 'A-1002', 'category' => 'pest_control', 'priority' => 'high', 'status' => 'resolved', 'day' => 14, 'hour' => 18, 'title' => 'Cockroaches in the chute room on 10', 'body' => 'The garbage room on the 10th floor of A wing needs a spray. They are coming out onto the corridor after dark.'],
+            ['email' => 'maryam.haly@havena.app', 'unit' => 'B-405', 'category' => 'security_safety', 'priority' => 'high', 'status' => 'closed', 'day' => 16, 'hour' => 8, 'title' => 'Visitor car left overnight without a sticker', 'body' => 'A white Civic was in the B-wing visitor bay all night with no DHA sticker and no visitor slip on the dash.'],
+            ['email' => 'ahmed.haly@havena.app', 'unit' => 'B-901', 'category' => 'parking', 'priority' => 'normal', 'status' => 'resolved', 'day' => 17, 'hour' => 20, 'title' => 'Resident bay 31 blocked by a showroom plate', 'body' => 'Bay 31 had a dealer plate in it when I came back from the branch. Mine is the allotted bay.'],
+            ['email' => 'rabia.haly@havena.app', 'unit' => 'B-1003', 'category' => 'plumbing', 'priority' => 'normal', 'status' => 'resolved', 'day' => 19, 'hour' => 7, 'title' => 'Low water pressure on 10 after 7am', 'body' => 'The shower in B-1003 drops to a trickle once the building is awake. It is fine at 6.'],
+            ['email' => 'zeeshan.haly@havena.app', 'unit' => 'B-1208', 'category' => 'common_areas', 'priority' => 'low', 'status' => 'closed', 'day' => 21, 'hour' => 9, 'title' => 'Rooftop grills still full of ash', 'body' => 'Both deck grills had last weekend\'s charcoal in them on Monday morning. They were booked again that evening.'],
+            ['email' => 'faisal.haly@havena.app', 'unit' => 'A-304', 'category' => 'electrical', 'priority' => 'normal', 'status' => 'resolved', 'day' => 23, 'hour' => 21, 'title' => 'Corridor light on 3 flickers after every changeover', 'body' => 'The fitting outside A-304 blinks for half a minute whenever the generator takes the load.'],
+            ['email' => 'shahbaz.haly@havena.app', 'unit' => 'B-203', 'category' => 'security_safety', 'priority' => 'high', 'status' => 'in_review', 'day' => 25, 'hour' => 6, 'title' => 'Night guard log missing the 2am round', 'body' => 'Sunday\'s log jumps from 12:40 to 3:10. The 2am basement round is not signed.'],
+            ['email' => 'haly.resident@gohavena.com', 'unit' => 'A-1104', 'category' => 'lifts', 'priority' => 'urgent', 'status' => 'waiting_on_resident', 'day' => 28, 'hour' => 17, 'title' => 'A-wing lift alarm button does not answer', 'body' => 'I pressed the alarm between 9 and 10. Nobody came on the speaker. Please confirm the line before I use it again.'],
+            ['email' => 'usman.haly@havena.app', 'unit' => 'A-706', 'category' => 'electrical', 'priority' => 'low', 'status' => 'resolved', 'day' => 29, 'hour' => 13, 'title' => 'Lobby socket by the A-wing lift is dead', 'body' => 'The spare socket next to the lift has no power. I use it for the jumper pack.'],
+            ['email' => 'rabia.haly@havena.app', 'unit' => 'B-1003', 'category' => 'plumbing', 'priority' => 'normal', 'status' => 'closed', 'day' => 30, 'hour' => 12, 'title' => 'Guest bathroom cistern keeps running', 'body' => 'The cistern in the guest bathroom has been refilling every few minutes since Friday.'],
+            ['email' => 'saba.haly@havena.app', 'unit' => 'B-707', 'category' => 'building_maintenance', 'priority' => 'high', 'status' => 'submitted', 'this' => 0, 'title' => 'Seepage on the B-wing podium ceiling', 'body' => 'A damp patch has opened on the podium ceiling under the planter. It was dry last week.'],
+            ['email' => 'farah.haly@havena.app', 'unit' => 'A-1206', 'category' => 'lifts', 'priority' => 'high', 'status' => 'in_progress', 'this' => 1, 'title' => 'A-wing lift juddering between 8 and 11', 'body' => 'The car shudders on the way down between the 11th and 8th floors. It started this week.'],
+            ['email' => 'kamran.haly@havena.app', 'unit' => 'B-604', 'category' => 'cleaning', 'priority' => 'normal', 'status' => 'submitted', 'this' => 2, 'title' => 'Garbage-room door on B wing not latching', 'body' => 'The door on the 6th floor swings open. The smell is in the corridor by evening.'],
+            ['email' => 'hina.haly@havena.app', 'unit' => 'A-808', 'category' => 'common_areas', 'priority' => 'low', 'status' => 'in_review', 'this' => 3, 'title' => 'Paint on the 8th-floor corridor wall', 'body' => 'Someone has marked the wall outside the lift with poster paint. It needs a wipe before it sets.'],
+            ['email' => 'bilal.haly@havena.app', 'unit' => 'A-902', 'category' => 'billing_payments', 'priority' => 'normal', 'status' => 'submitted', 'this' => 4, 'title' => 'December maintenance for A-902 still open', 'body' => 'I transferred it on the 1st from the Meezan account. The ledger still shows A-902 open.'],
+        ];
+
+        $finished = ['resolved', 'closed'];
+        $n = 0;
+
+        foreach ($stories as $story) {
+            $n++;
+            $reporterId = $this->uid($story['email']);
+            if (! $reporterId) {
+                continue;
+            }
+
+            if (isset($story['this'])) {
+                $at = $this->elapsedThisMonth($story['this'], 5);
+            } else {
+                $day = min((int) $story['day'], $last->daysInMonth);
+                $at = $last->copy()->addDays($day - 1)->setTime((int) $story['hour'], 12 + ($n % 40));
+            }
+
+            $done = in_array($story['status'], $finished, true);
+            $resolvedAt = $done ? $at->copy()->addDays($story['status'] === 'closed' ? 3 : 1) : null;
+            if ($resolvedAt && $resolvedAt->greaterThan(now())) {
+                $resolvedAt = now()->copy()->subMinutes(90);
+            }
+
+            $id = DB::table('complaints')->insertGetId([
+                'reference' => sprintf('HALY-SR-%02d', $n),
+                'type' => 'maintenance',
+                'routed_to' => 'community_admin',
+                'community_id' => $this->cid,
+                'unit_id' => $units[$story['unit']] ?? null,
+                'unit_number_snapshot' => $story['unit'],
+                'reporter_user_id' => $reporterId,
+                'reporter_name_snapshot' => (string) ($names[$story['email']] ?? 'Resident'),
+                'category' => $story['category'],
+                'priority' => $story['priority'],
+                'title' => $story['title'],
+                'description' => $story['body'],
+                'status' => $story['status'],
+                'assigned_to_user_id' => in_array($story['status'], ['in_progress', 'in_review', 'waiting_on_resident', 'resolved', 'closed'], true) ? $this->adminId : null,
+                'resolved_at' => $resolvedAt,
+                'closed_at' => $story['status'] === 'closed' ? $resolvedAt : null,
+                'created_at' => $at,
+                'updated_at' => $resolvedAt ?? $at,
+            ]);
+
+            if (Schema::hasTable('complaint_events')) {
+                DB::table('complaint_events')->insert([
+                    'complaint_id' => $id,
+                    'actor_id' => $reporterId,
+                    'action' => 'created',
+                    'from_status' => null,
+                    'to_status' => 'submitted',
+                    'note' => 'Maintenance request submitted.',
+                    'created_at' => $at,
+                ]);
+            }
+        }
+
+        $this->command?->info('  Service requests ready: '.$n);
+    }
+
+    /** A timestamp inside the part of this month that has already happened. */
+    private function elapsedThisMonth(int $slot, int $slots): Carbon
+    {
+        $start = now()->copy()->startOfMonth();
+        $latest = now()->copy()->subMinutes(40);
+        if ($latest->lessThan($start)) {
+            return $start->copy()->addMinutes(30 + ($slot * 20));
+        }
+
+        $elapsed = max(1, (int) $start->diffInSeconds($latest, true));
+        $at = $start->copy()->addSeconds((int) ($elapsed * ($slot + 1) / ($slots + 1)));
+
+        return $at->greaterThan($latest) ? $latest->copy()->subMinutes($slot * 15) : $at;
+    }
+
+    /**
+     * Payments, notices, and request updates for the activity card.
+     * The sign-in row the admin just made is left alone.
+     */
+    private function seedDashboardActivity(): void
+    {
+        if (! Schema::hasTable('activity_logs')) {
+            return;
+        }
+
+        DB::table('activity_logs')
+            ->where('community_id', $this->cid)
+            ->where('meta->seed', 'haly-dashboard')
+            ->delete();
+
+        $rows = [
+            [
+                'email' => HalyTowerCommunitySeeder::RESIDENT_EMAIL,
+                'role' => 'resident',
+                'action' => 'payment_recorded',
+                'description' => 'December maintenance for A-1104 is paid, Rs 22,400',
+                'module' => 'Billing',
+                'at' => now()->copy()->subHours(2),
+            ],
+            [
+                'email' => HalyTowerCommunitySeeder::ADMIN_EMAIL,
+                'role' => 'community_admin',
+                'action' => 'notice_published',
+                'description' => 'A-wing lift engineer on Thursday',
+                'module' => 'Notices',
+                'at' => now()->copy()->subHours(4),
+            ],
+            [
+                'email' => HalyTowerCommunitySeeder::ADMIN_EMAIL,
+                'role' => 'community_admin',
+                'action' => 'complaint_updated',
+                'description' => 'Moved the A-wing lift request to in progress',
+                'module' => 'Complaints',
+                'at' => now()->copy()->subHours(5),
+            ],
+            [
+                'email' => 'bilal.haly@havena.app',
+                'role' => 'resident',
+                'action' => 'payment_recorded',
+                'description' => 'Generator diesel share for A-902 is paid, Rs 3,150',
+                'module' => 'Billing',
+                'at' => now()->copy()->subDay()->setTime(19, 10),
+            ],
+            [
+                'email' => 'usman.haly@havena.app',
+                'role' => 'resident',
+                'action' => 'payment_recorded',
+                'description' => 'Housekeeping for A-706 is paid, Rs 4,800',
+                'module' => 'Billing',
+                'at' => now()->copy()->subDay()->setTime(11, 25),
+            ],
+            [
+                'email' => HalyTowerCommunitySeeder::ADMIN_EMAIL,
+                'role' => 'community_admin',
+                'action' => 'notice_published',
+                'description' => 'Water pressure drops tomorrow, 10am to 1pm',
+                'module' => 'Notices',
+                'at' => now()->copy()->subDays(2)->setTime(9, 5),
+            ],
+            [
+                'email' => 'ahmed.haly@havena.app',
+                'role' => 'resident',
+                'action' => 'payment_recorded',
+                'description' => 'Parking sticker renewal for B-901 is paid, Rs 6,000',
+                'module' => 'Billing',
+                'at' => now()->copy()->subDays(2)->setTime(16, 40),
+            ],
+            [
+                'email' => null,
+                'role' => null,
+                'action' => 'bills_issued',
+                'description' => 'December maintenance bills issued for Haly Tower',
+                'module' => 'Billing',
+                'at' => now()->copy()->subDays(3)->setTime(8, 0),
+                'system' => true,
+            ],
+            [
+                'email' => null,
+                'role' => null,
+                'action' => 'notice_published',
+                'description' => 'Weekly water-pressure notice for both wings',
+                'module' => 'Notices',
+                'at' => now()->copy()->subDays(3)->setTime(8, 5),
+                'system' => true,
+            ],
+        ];
+
+        foreach ($rows as $row) {
+            $userId = isset($row['email']) ? $this->uid((string) $row['email']) : null;
+            $system = (bool) ($row['system'] ?? false);
+            $at = $row['at'];
+
+            DB::table('activity_logs')->insert([
+                'log_type' => $system ? 'system' : 'user',
+                'user_id' => $userId,
+                'actor_user_id' => $userId,
+                'actor_role' => $row['role'],
+                'actor_type' => $system ? 'system' : ($row['role'] === 'community_admin' ? 'community_admin' : 'resident'),
+                'community_id' => $this->cid,
+                'module' => $row['module'],
+                'action' => $row['action'],
+                'description' => $row['description'],
+                'entity_type' => $row['module'],
+                'severity' => 'info',
+                'meta' => json_encode(['seed' => 'haly-dashboard', 'community_id' => $this->cid]),
+                'created_at' => $at,
+                'updated_at' => $at,
+            ]);
+        }
+
+        $this->command?->info('  Dashboard activity ready: '.count($rows));
     }
 }

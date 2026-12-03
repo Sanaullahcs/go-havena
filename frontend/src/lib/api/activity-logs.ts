@@ -76,6 +76,10 @@ export async function fetchActivityLogs(params: {
   status?: string;
   dateFrom?: string;
   dateTo?: string;
+  /** Inclusive UTC instants. These follow the viewer's local calendar day. */
+  occurredFrom?: string;
+  occurredTo?: string;
+  activityGroup?: string;
   ip?: string;
 }): Promise<PaginatedLogs> {
   const query: Record<string, string | number> = {
@@ -95,6 +99,9 @@ export async function fetchActivityLogs(params: {
   if (params.status) query.status = params.status;
   if (params.dateFrom) query.date_from = params.dateFrom;
   if (params.dateTo) query.date_to = params.dateTo;
+  if (params.occurredFrom) query.occurred_from = params.occurredFrom;
+  if (params.occurredTo) query.occurred_to = params.occurredTo;
+  if (params.activityGroup && params.activityGroup !== "all") query.activity_group = params.activityGroup;
   if (params.ip) query.ip = params.ip;
 
   const res = await api.get("/v1/activity-logs", { params: query });

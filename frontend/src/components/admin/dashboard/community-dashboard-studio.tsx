@@ -6,6 +6,7 @@ import Link from "next/link";
 import {
   Activity,
   ArrowDownRight,
+  ArrowLeftRight,
   ArrowRight,
   ArrowUpRight,
   BadgeCheck,
@@ -22,11 +23,14 @@ import {
   Dumbbell,
   Flame,
   Layers,
+  LogIn,
+  LogOut,
   Mail,
   MapPin,
   Megaphone,
   MessageSquare,
   Moon,
+  Search,
   PieChart,
   ShieldAlert,
   ShieldCheck,
@@ -51,7 +55,9 @@ import {
   type AdminDashboardUpcomingEvent,
 } from "@/lib/api/dashboard";
 import { getAmenityIcon } from "@/lib/admin/amenity-display";
+import { parseActivityTimestamp } from "@/lib/api/activity-logs";
 import { DashboardHeroArt } from "@/components/shared/dashboard-hero-art";
+import { ServiceRequestsChart } from "@/components/admin/dashboard/service-requests-chart";
 
 /* ------------------------------------------------------------------ */
 /* Palette + shared surfaces                                           */
@@ -107,7 +113,8 @@ function greeting() {
 }
 
 function relTime(value: string) {
-  const diff = Date.now() - new Date(value).getTime();
+  const date = parseActivityTimestamp(value) ?? new Date(value);
+  const diff = Date.now() - date.getTime();
   if (!Number.isFinite(diff) || diff < 60_000) return "just now";
   if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} min ago`;
   if (diff < 86_400_000) {
@@ -115,10 +122,11 @@ function relTime(value: string) {
     return `${hours} hour${hours === 1 ? "" : "s"} ago`;
   }
   const days = Math.floor(diff / 86_400_000);
-  if (days < 30) return `${days} day${days === 1 ? "" : "s"} ago`;
-  return new Date(value).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  if (days < 14) return `${days} day${days === 1 ? "" : "s"} ago`;
+  return "";
 }
 
+/** Calendar time first, then how long ago. Both come from the same UTC instant. */
 function titleCase(value: string) {
   return value
     .replace(/[_-]+/g, " ")
@@ -977,143 +985,6 @@ function EngagementHeatmap({ cells }: { cells: AdminDashboardEngagementCell[] })
 /* Service request trend (this vs last month)                          */
 /* ------------------------------------------------------------------ */
 
-function RequestTrendChart({ thisMonth, lastMonth }: { thisMonth: number[]; lastMonth: number[] }) {
-  const gradientId = useId();
-  const [hover, setHover] = useState<number | null>(null);
-  const weeksInView = Math.max(4, thisMonth[4] || lastMonth[4] ? 5 : 4);
-  const current = thisMonth.slice(0, weeksInView);
-  const previous = lastMonth.slice(0, weeksInView);
-  const currentWeek = Math.min(weeksInView - 1, Math.floor((new Date().getDate() - 1) / 7));
-  const currentVisible = current.slice(0, currentWeek + 1);
-  const width = 560;
-  const height = 200;
-  const pad = { top: 16, right: 18, bottom: 28, left: 32 };
-  const innerW = width - pad.left - pad.right;
-  const innerH = height - pad.top - pad.bottom;
-  const axis = niceAxis(Math.max(...current, ...previous, 0));
-  const xAt = (i: number) => pad.left + (i * innerW) / (weeksInView - 1);
-  const yAt = (v: number) => pad.top + innerH - (v / axis.max) * innerH;
-  const prevPts: [number, number][] = previous.map((v, i) => [xAt(i), yAt(v)]);
-  const curPts: [number, number][] = currentVisible.map((v, i) => [xAt(i), yAt(v)]);
-  const curLine = smoothPath(curPts);
-  // The current week is still filling up: draw it as a dashed tail so a partial week doesn't read as a drop.
-  const settledLine = curPts.length > 1 ? smoothPath(curPts.slice(0, -1)) : curLine;
-  const partial: [[number, number], [number, number]] | null =
-    curPts.length > 1 ? [curPts[curPts.length - 2], curPts[curPts.length - 1]] : null;
-  const curArea = curPts.length > 1 ? `${curLine} L ${curPts[curPts.length - 1][0]} ${pad.top + innerH} L ${curPts[0][0]} ${pad.top + innerH} Z` : "";
-
-  const empty = Math.max(...current, ...previous, 0) === 0;
-
-  return (
-    <div className="relative">
-      {empty ? (
-        <div className="pointer-events-none absolute inset-x-0 top-[38%] z-10 flex -translate-y-1/2 justify-center">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#DDF3EF] bg-white/95 px-3.5 py-1.5 text-[11.5px] font-semibold text-[#33536B] shadow-[0_10px_24px_-16px_rgba(10,42,67,0.45)] backdrop-blur">
-            <span className="grid h-5 w-5 place-items-center rounded-full bg-[#ECFDF9] text-[#0F766E]">
-              <Check className="h-3 w-3" strokeWidth={3} aria-hidden />
-            </span>
-            No service requests in the last two months
-          </span>
-        </div>
-      ) : null}
-      <svg
-        viewBox={`0 0 ${width} ${height}`}
-        className={`h-auto w-full overflow-visible transition-opacity ${empty ? "opacity-45" : ""}`}
-        role="img"
-        aria-label="Service requests per week, this month versus last month"
-      >
-        <defs>
-          <linearGradient id={gradientId} x1="0" x2="0" y1="0" y2="1">
-            <stop offset="0%" stopColor={TEAL} stopOpacity="0.22" />
-            <stop offset="100%" stopColor={TEAL} stopOpacity="0" />
-          </linearGradient>
-        </defs>
-        {axis.ticks.map((tick) => (
-          <g key={tick}>
-            <line x1={pad.left} x2={width - pad.right} y1={yAt(tick)} y2={yAt(tick)} stroke="#EDF2F7" strokeDasharray={tick === 0 ? undefined : "3 5"} />
-            <text x={pad.left - 10} y={yAt(tick) + 4} textAnchor="end" className="fill-slate-400 text-[10.5px] font-medium tabular-nums">
-              {tick}
-            </text>
-          </g>
-        ))}
-        <path d={smoothPath(prevPts)} fill="none" stroke="#1B4F8A" strokeWidth="2.2" strokeLinecap="round" strokeDasharray="1 0" pathLength={1} className="studio-line" />
-        {curArea ? <path d={curArea} fill={`url(#${gradientId})`} className="studio-area" /> : null}
-        <path d={settledLine} fill="none" stroke={TEAL} strokeWidth="2.8" strokeLinecap="round" pathLength={1} className="studio-line" />
-        {partial ? (
-          <line
-            x1={partial[0][0]}
-            y1={partial[0][1]}
-            x2={partial[1][0]}
-            y2={partial[1][1]}
-            stroke={TEAL}
-            strokeWidth="2.4"
-            strokeLinecap="round"
-            strokeDasharray="2 6"
-            className="studio-area"
-          />
-        ) : null}
-        {prevPts.map(([x, y], i) => (
-          <circle key={`p-${i}`} cx={x} cy={y} r={hover === i ? 5 : 3.5} fill="#fff" stroke="#1B4F8A" strokeWidth="2" />
-        ))}
-        {curPts.map(([x, y], i) => {
-          const live = i === currentWeek && !empty;
-          return (
-            <circle
-              key={`c-${i}`}
-              cx={x}
-              cy={y}
-              r={hover === i ? 6 : live ? 5 : 4}
-              fill="#fff"
-              stroke={live ? AMBER : TEAL_DEEP}
-              strokeWidth={live ? 2.6 : 2.4}
-              strokeDasharray={live ? "3 2.4" : undefined}
-            />
-          );
-        })}
-        {Array.from({ length: weeksInView }).map((_, i) => (
-          <g key={i}>
-            {hover === i ? <line x1={xAt(i)} x2={xAt(i)} y1={pad.top} y2={pad.top + innerH} stroke={AMBER} strokeOpacity="0.55" strokeDasharray="3 4" /> : null}
-            <text
-              x={i === weeksInView - 1 ? width - 2 : i === 0 ? 2 : xAt(i)}
-              y={height - 6}
-              textAnchor={i === weeksInView - 1 ? "end" : i === 0 ? "start" : "middle"}
-              className={`text-[10.5px] font-medium ${hover === i ? "fill-[#0F766E]" : "fill-slate-400"}`}
-            >
-              Week {i + 1}
-              {i === currentWeek && !empty ? <tspan className="fill-[#B45309] font-semibold"> · so far</tspan> : null}
-            </text>
-            <rect
-              x={xAt(i) - innerW / (weeksInView - 1) / 2}
-              y={pad.top}
-              width={innerW / (weeksInView - 1)}
-              height={innerH + pad.bottom}
-              fill="transparent"
-              onMouseEnter={() => setHover(i)}
-              onMouseLeave={() => setHover(null)}
-            />
-          </g>
-        ))}
-      </svg>
-      {hover != null ? (
-        <div
-          className="pointer-events-none absolute top-1 -translate-x-1/2 rounded-xl border border-[#E3ECF3] bg-white/95 px-3 py-2 text-[11px] shadow-[0_12px_28px_-16px_rgba(10,42,67,0.5)] backdrop-blur"
-          style={{ left: `${(xAt(hover) / width) * 100}%` }}
-        >
-          <p className="mb-1 font-semibold text-[#0A2A43]">Week {hover + 1}</p>
-          <p className="flex items-center gap-1.5 text-slate-500">
-            <span className="h-2 w-2 rounded-full bg-[#14B8A6]" /> This month
-            <span className="ml-auto pl-3 font-bold tabular-nums text-[#0A2A43]">{hover <= currentWeek ? current[hover] : "—"}</span>
-          </p>
-          <p className="flex items-center gap-1.5 text-slate-500">
-            <span className="h-2 w-2 rounded-full bg-[#1B4F8A]" /> Last month
-            <span className="ml-auto pl-3 font-bold tabular-nums text-[#0A2A43]">{previous[hover]}</span>
-          </p>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* Activity & upcoming                                                 */
 /* ------------------------------------------------------------------ */
@@ -1125,8 +996,14 @@ type FeedItem = {
   title: string;
   meta: string;
   at: string;
+  source: "person" | "system";
+  topic: "signin" | "payment" | "request" | "notice" | "other";
+  /** Device, app, and network. Shown under the person on sign-ins. */
+  origin?: string;
   badge?: { label: string; tone: Tone };
   href?: string;
+  /** Keep the detail line readable when it names communities and a unit. */
+  wrapMeta?: boolean;
 };
 
 function requestStatus(status: string): { label: string; tone: Tone } {
@@ -1146,11 +1023,18 @@ function requestIcon(category: string): LucideIcon {
   return Wrench;
 }
 
-/** Sign-in / session chatter that drowns out real community activity. */
-const NOISY_LOG = /\b(login|logout|log[ _-]?in|log[ _-]?out|sign(ed)?[ _-]?(in|out)|otp|verification code|password|token|session)\b/i;
+/** Password resets, codes, and tokens stay off the card. Sign-ins stay on. */
+const NOISY_LOG = /\b(otp|verification code|password|token|session)\b/i;
+const SIGN_IN_TEXT = /\b(log[ _-]?in|log[ _-]?out|sign(ed)?[ _-]?(in|out))\b/i;
+
+function isAccessLog(log: AdminDashboardActivityLog) {
+  return /^(login|logout|failed_login|guest_login)$/.test(log.action);
+}
 
 function isMeaningfulLog(log: AdminDashboardActivityLog) {
-  return !NOISY_LOG.test(`${log.action} ${log.log_type}`) && !/^signed in\b/i.test(log.description ?? "");
+  if (isAccessLog(log)) return true;
+  const blob = `${log.action} ${log.log_type}`;
+  return !NOISY_LOG.test(`${blob} ${log.description ?? ""}`) && !SIGN_IN_TEXT.test(blob);
 }
 
 const TONE = {
@@ -1163,7 +1047,84 @@ const TONE = {
 } as const;
 type Tone = keyof typeof TONE;
 
+function isCommunitySwitch(log: AdminDashboardActivityLog) {
+  return log.action === "switched_community" || /switched active community/i.test(log.description ?? "");
+}
+
+function roleBadge(role: string | null | undefined): { label: string; tone: Tone } | undefined {
+  switch (role) {
+    case "resident":
+      return { label: "Resident", tone: "teal" };
+    case "community_admin":
+      return { label: "Admin", tone: "sky" };
+    case "moderator":
+      return { label: "Moderator", tone: "violet" };
+    case "admin":
+    case "system_admin":
+      return { label: "System", tone: "slate" };
+    default:
+      return undefined;
+  }
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** The action itself: communities and unit, without the person's name. */
+function switchActivity(log: AdminDashboardActivityLog) {
+  const stored = log.activity?.trim();
+  const from = log.from_community_name?.trim();
+  const to = (log.to_community_name || log.community_name)?.trim();
+  const unit = log.unit_number?.trim();
+  let route = stored || "";
+  if (!route) {
+    if (from && to && from.toLowerCase() !== to.toLowerCase()) route = `Switched from ${from} to ${to}`;
+    else if (to) route = `Switched to ${to}`;
+    else if (from) route = `Left ${from}`;
+    else {
+      const description = (log.description ?? "").trim();
+      const who = log.user_name?.trim();
+      const stripped = who ? description.replace(new RegExp(`^${escapeRegExp(who)}(?:\\s*\\([^)]*\\))?\\s+`, "i"), "") : description;
+      route = stripped && !/^switched active community$/i.test(stripped) ? stripped.charAt(0).toUpperCase() + stripped.slice(1) : "Switched their active community";
+    }
+  }
+  if (unit && !route.toLowerCase().includes(`unit ${unit.toLowerCase()}`)) {
+    route += ` · ${unit.includes(",") ? "Units" : "Unit"} ${unit}`;
+  }
+  return route;
+}
+
+function humanActivityText(description: string, action: string) {
+  const raw = description.trim();
+  const api = raw.match(/API error on\s+(GET|POST|PUT|PATCH|DELETE)\s+(\S+)/i);
+  if (api) {
+    const path = api[2].toLowerCase();
+    if (path.includes("payment")) return "Payments failed to load";
+    if (path.includes("bill")) return "A bill failed to load";
+    if (path.includes("notice")) return "Notices failed to load";
+    if (path.includes("event")) return "Events failed to load";
+    if (path.includes("complaint")) return "Complaints failed to load";
+    return "A page failed to load";
+  }
+  if (raw) return raw.charAt(0).toUpperCase() + raw.slice(1);
+  return titleCase(action || "Activity");
+}
+
+function activityActor(log: AdminDashboardActivityLog) {
+  return log.user_name?.trim() || "Unknown user";
+}
+
+function activityRole(log: AdminDashboardActivityLog) {
+  return log.user_role_label?.trim() || roleBadge(log.user_role)?.label || "";
+}
+
 function describeLog(log: AdminDashboardActivityLog): { icon: LucideIcon; tone: Tone; badge?: string } {
+  if (isCommunitySwitch(log)) return { icon: ArrowLeftRight, tone: "sky" };
+  if (log.action === "failed_login") return { icon: ShieldAlert, tone: "rose", badge: "Failed" };
+  if (log.action === "logout") return { icon: LogOut, tone: "slate" };
+  if (log.action === "guest_login") return { icon: LogIn, tone: "violet", badge: log.channel || "Guest" };
+  if (log.action === "login") return { icon: LogIn, tone: "sky", badge: log.channel || undefined };
   const text = `${log.action} ${log.log_type} ${log.description}`.toLowerCase();
   if (/payment|paid|bill|invoice|kuickpay|plaid/.test(text)) {
     if (/fail|declin|error/.test(text)) return { icon: CreditCard, tone: "rose", badge: "Failed" };
@@ -1190,6 +1151,36 @@ function eventWhen(event: AdminDashboardUpcomingEvent) {
   };
 }
 
+type ActivityKind = "all" | "signins" | "payments" | "requests" | "notices";
+type ActivityRange = "all" | "7d" | "30d" | "month";
+type ActivitySource = "all" | "people" | "system";
+
+function isSystemLog(log: AdminDashboardActivityLog) {
+  if (isAccessLog(log)) return false;
+  return log.log_type === "system" || (!log.user_name && /system|cron|webhook|job_failed|backup/i.test(`${log.action} ${log.description}`));
+}
+
+function activityTopic(log: AdminDashboardActivityLog): FeedItem["topic"] {
+  if (isAccessLog(log)) return "signin";
+  const text = `${log.action} ${log.description ?? ""}`.toLowerCase();
+  if (/payment|paid|bill|invoice|kuickpay|plaid/.test(text)) return "payment";
+  if (/notice|event|alert/.test(text)) return "notice";
+  if (/request|complaint/.test(text)) return "request";
+  return "other";
+}
+
+function inActivityRange(at: string, range: ActivityRange) {
+  if (range === "all") return true;
+  const date = parseActivityTimestamp(at);
+  if (!date) return false;
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  if (range === "7d") start.setDate(start.getDate() - 6);
+  else if (range === "30d") start.setDate(start.getDate() - 29);
+  else start.setDate(1);
+  return date.getTime() >= start.getTime();
+}
+
 function ActivityPanel({
   requests,
   logs,
@@ -1200,6 +1191,11 @@ function ActivityPanel({
   events: AdminDashboardUpcomingEvent[];
 }) {
   const [tab, setTab] = useState<"recent" | "upcoming">("recent");
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState<ActivityKind>("all");
+  const [range, setRange] = useState<ActivityRange>("all");
+  const [source, setSource] = useState<ActivitySource>("all");
+  const [limit, setLimit] = useState(6);
 
   const feed = useMemo<FeedItem[]>(() => {
     const fromRequests: FeedItem[] = requests.map((request) => {
@@ -1209,7 +1205,9 @@ function ActivityPanel({
         icon: requestIcon(request.category),
         tone: status.tone === "slate" ? "slate" : "amber",
         title: request.title,
-        meta: [request.unit ? `Unit ${request.unit}` : null, "Service request"].filter(Boolean).join(" · "),
+        meta: [request.reporter, request.unit ? `Unit ${request.unit}` : null, "Service request"].filter(Boolean).join(" · "),
+        source: "person",
+        topic: "request",
         at: request.created_at,
         badge: status,
         href: "/admin/complaints",
@@ -1217,107 +1215,305 @@ function ActivityPanel({
     });
     const fromLogs: FeedItem[] = logs.filter(isMeaningfulLog).map((log) => {
       const look = describeLog(log);
+      const switched = isCommunitySwitch(log);
+      const access = isAccessLog(log);
+      const system = isSystemLog(log);
+      const who = system ? "System" : activityActor(log);
+      const role = activityRole(log);
+      const description = (log.description ?? "").trim();
+      const stripped = who !== "Unknown user"
+        ? description.replace(new RegExp(`^${escapeRegExp(who)}(?:\\s*\\([^)]*\\))?\\s+`, "i"), "")
+        : description;
+      const what = switched ? switchActivity(log) : log.activity?.trim() || humanActivityText(stripped, log.action);
+      const badgeLabel = look.badge;
+      const headline = !access && badgeLabel && what.toLowerCase().startsWith(badgeLabel.toLowerCase())
+        ? what.slice(badgeLabel.length).replace(/^[\s·:.-]+/, "") || what
+        : what;
+      const origin = log.origin?.trim() || "";
       return {
         key: `l-${log.id}`,
         icon: look.icon,
         tone: look.tone,
-        title: titleCase(log.action || "Activity"),
-        meta: log.description || log.user_name || "Community",
+        title: headline,
+        meta: access ? [who, role && role !== look.badge ? role : null].filter(Boolean).join(" · ") : who,
+        origin: origin || undefined,
+        source: system ? "system" : "person",
+        topic: activityTopic(log),
         at: log.created_at,
-        badge: look.badge ? { label: look.badge, tone: look.tone } : undefined,
+        wrapMeta: switched || access || what.length > 48,
+        badge: switched
+          ? role
+            ? { label: role, tone: roleBadge(log.user_role)?.tone ?? "sky" }
+            : undefined
+          : look.badge
+            ? { label: look.badge, tone: look.tone }
+            : role
+              ? { label: role, tone: roleBadge(log.user_role)?.tone ?? look.tone }
+              : undefined,
       };
     });
+    const needle = query.trim().toLowerCase();
     return [...fromRequests, ...fromLogs]
-      .sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-      .slice(0, 5);
-  }, [requests, logs]);
+      .filter((item) => (source === "all" ? true : source === "system" ? item.source === "system" : item.source === "person"))
+      .filter((item) => inActivityRange(item.at, range))
+      .filter((item) => {
+        if (kind === "all") return true;
+        if (kind === "signins") return item.topic === "signin";
+        const text = `${item.title} ${item.meta} ${item.origin ?? ""} ${item.badge?.label ?? ""}`.toLowerCase();
+        if (kind === "payments") return item.topic === "payment" || /paid|payment|bill|invoice|failed to load payments/.test(text);
+        if (kind === "requests") return item.topic === "request" || item.key.startsWith("r-") || /request|complaint/.test(text);
+        return item.topic === "notice" || /notice|event|alert|published/.test(text);
+      })
+      .filter((item) => !needle || `${item.title} ${item.meta} ${item.origin ?? ""} ${item.badge?.label ?? ""}`.toLowerCase().includes(needle))
+      .sort((a, b) => (parseActivityTimestamp(b.at)?.getTime() ?? 0) - (parseActivityTimestamp(a.at)?.getTime() ?? 0))
+      .slice(0, 40);
+  }, [requests, logs, query, kind, range, source]);
+
+  const sourceCounts = useMemo(() => {
+    const people = logs.filter((log) => isMeaningfulLog(log) && !isSystemLog(log)).length + requests.length;
+    const system = logs.filter((log) => isMeaningfulLog(log) && isSystemLog(log)).length;
+    return { people, system };
+  }, [logs, requests]);
+
+  const visible = feed.slice(0, limit);
+  const groups = useMemo(() => {
+    const out: { label: string; items: FeedItem[] }[] = [];
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    for (const item of visible) {
+      const date = parseActivityTimestamp(item.at);
+      let label = "Earlier";
+      if (date) {
+        const day = new Date(date);
+        day.setHours(0, 0, 0, 0);
+        const diff = Math.round((today.getTime() - day.getTime()) / 86_400_000);
+        label = diff <= 0 ? "Today" : diff === 1 ? "Yesterday" : date.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+      }
+      const last = out[out.length - 1];
+      if (last && last.label === label) last.items.push(item);
+      else out.push({ label, items: [item] });
+    }
+    return out;
+  }, [visible]);
+
+  const KIND_CHIPS: { key: ActivityKind; label: string; icon: LucideIcon }[] = [
+    { key: "all", label: "Everything", icon: Layers },
+    { key: "requests", label: "Requests", icon: Wrench },
+    { key: "payments", label: "Payments", icon: CreditCard },
+    { key: "notices", label: "Notices", icon: Megaphone },
+    { key: "signins", label: "Sign-ins", icon: LogIn },
+  ];
 
   return (
-    <div className="flex flex-1 flex-col">
-      <div className="mt-4 inline-flex w-full rounded-full bg-[#F1F6F9] p-1 sm:w-auto" role="tablist" aria-label="Activity feed">
-        {(
-          [
-            ["recent", "Recent activity"],
-            ["upcoming", `Upcoming events${events.length ? ` · ${events.length}` : ""}`],
-          ] as const
-        ).map(([key, label]) => (
-          <button
-            key={key}
-            type="button"
-            role="tab"
-            aria-selected={tab === key}
-            onClick={() => setTab(key)}
-            className={`h-8 flex-1 rounded-full px-4 text-[12px] font-semibold transition-all duration-200 sm:flex-none ${
-              tab === key ? "bg-gradient-to-r from-[#14B8A6] to-[#0F766E] text-white shadow-[0_8px_16px_-10px_rgba(15,118,110,0.9)]" : "text-slate-500 hover:text-[#0A2A43]"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex rounded-xl bg-[#F1F6F9] p-1" role="tablist" aria-label="Activity feed">
+          {(
+            [
+              ["recent", "Recent", null],
+              ["upcoming", "Upcoming", events.length || null],
+            ] as const
+          ).map(([key, label, count]) => (
+            <button
+              key={key}
+              type="button"
+              role="tab"
+              aria-selected={tab === key}
+              onClick={() => setTab(key)}
+              className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-3.5 text-[12px] font-semibold transition-all duration-200 ${
+                tab === key ? "bg-white text-[#0A2A43] shadow-[0_4px_12px_-6px_rgba(10,42,67,0.35)]" : "text-slate-500 hover:text-[#0A2A43]"
+              }`}
+            >
+              {key === "recent" ? <Activity className="h-3.5 w-3.5 text-[#14B8A6]" aria-hidden /> : <CalendarDays className="h-3.5 w-3.5 text-[#F59E0B]" aria-hidden />}
+              {label}
+              {count ? <span className="rounded-full bg-[#FEF3DC] px-1.5 text-[10px] font-bold text-[#B45309]">{count}</span> : null}
+            </button>
+          ))}
+        </div>
+        {tab === "recent" ? (
+          <div className="inline-flex rounded-xl bg-[#F1F6F9] p-1" role="group" aria-label="Who did it">
+            {(
+              [
+                ["all", "All", null],
+                ["people", "People", sourceCounts.people],
+                ["system", "System", sourceCounts.system],
+              ] as const
+            ).map(([key, label, count]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={source === key}
+                onClick={() => {
+                  setSource(key);
+                  setLimit(6);
+                }}
+                className={`h-7 rounded-lg px-2.5 text-[11px] font-semibold transition-all ${
+                  source === key ? "bg-white text-[#0A2A43] shadow-sm" : "text-slate-500 hover:text-[#0A2A43]"
+                }`}
+              >
+                {label}
+                {count !== null ? <span className="ml-1 tabular-nums text-slate-400">{count}</span> : null}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {tab === "recent" ? (
-        feed.length === 0 ? (
-          <EmptyState icon={Activity} title="Nothing new yet" hint="Requests, approvals and notices will stream in here." />
-        ) : (
-          <ol className="relative mt-3">
-            <span className="absolute bottom-6 left-[1.0625rem] top-6 w-px bg-gradient-to-b from-[#CDEFE8] via-[#E6EFF5] to-transparent" aria-hidden />
-            {feed.map((item, index) => {
-              const Icon = item.icon;
-              const body = (
-                <>
-                  <span
-                    className={`relative z-[1] grid h-[2.125rem] w-[2.125rem] shrink-0 place-items-center rounded-full ring-1 ring-inset ring-offset-[3px] ring-offset-white transition-transform duration-200 group-hover:scale-105 ${TONE[item.tone].icon}`}
-                  >
-                    <Icon className="h-[15px] w-[15px]" strokeWidth={2.1} aria-hidden />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center gap-2">
-                      <span className="truncate text-[13px] font-semibold text-[#0A2A43]">{item.title}</span>
-                      {item.badge ? (
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ring-1 ring-inset ${TONE[item.badge.tone].badge}`}>
-                          {item.badge.label}
-                        </span>
-                      ) : null}
-                    </span>
-                    <span className="mt-0.5 block truncate text-[11.5px] text-slate-500">{item.meta}</span>
-                  </span>
-                  <span className="shrink-0 text-right text-[11px] font-medium tabular-nums text-slate-400">{relTime(item.at)}</span>
-                  {item.href ? (
-                    <ArrowRight className="h-3.5 w-3.5 shrink-0 -translate-x-1 text-[#0F766E] opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100" aria-hidden />
-                  ) : (
-                    <span className="w-3.5 shrink-0" aria-hidden />
-                  )}
-                </>
-              );
-              const rowClass = "group -mx-2 flex items-center gap-3 rounded-2xl px-2 py-2 transition-colors";
-              return (
-                <li key={item.key} className="studio-rise" style={{ animationDelay: `${index * 55}ms` }}>
-                  {item.href ? (
-                    <Link href={item.href} className={`${rowClass} hover:bg-[#F5FBFA]`}>
-                      {body}
-                    </Link>
-                  ) : (
-                    <div className={rowClass}>{body}</div>
-                  )}
-                </li>
-              );
-            })}
-          </ol>
-        )
+        <>
+          <div className="mt-3 flex items-center gap-2">
+            <label className="group relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400 transition-colors group-focus-within:text-[#0F766E]" aria-hidden />
+              <input
+                type="search"
+                value={query}
+                onChange={(event) => {
+                  setQuery(event.target.value);
+                  setLimit(6);
+                }}
+                placeholder="Search people, units, bills…"
+                aria-label="Search recent activity"
+                className="h-9 w-full rounded-xl border border-[#E6EEF5] bg-[#FBFDFE] pl-9 pr-3 text-[12.5px] text-[#0A2A43] outline-none transition-all placeholder:text-slate-400 focus:border-[#99E3D8] focus:bg-white focus:ring-4 focus:ring-[#14B8A6]/10"
+              />
+            </label>
+            <Dropdown
+              compact
+              icon={CalendarDays}
+              ariaLabel="Date range"
+              value={range}
+              onChange={(value) => {
+                setRange(value);
+                setLimit(6);
+              }}
+              options={[
+                { key: "all", label: "Any time" },
+                { key: "7d", label: "Last 7 days" },
+                { key: "30d", label: "Last 30 days" },
+                { key: "month", label: "This month" },
+              ]}
+            />
+          </div>
+          <div className="-mx-1 mt-2.5 flex gap-1.5 overflow-x-auto px-1 pb-1 [scrollbar-width:none]" role="group" aria-label="Activity type">
+            {KIND_CHIPS.map(({ key, label, icon: ChipIcon }) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={kind === key}
+                onClick={() => {
+                  setKind(key);
+                  setLimit(6);
+                }}
+                className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold transition-all ${
+                  kind === key
+                    ? "bg-[#0A2A43] text-white"
+                    : "bg-white text-slate-500 ring-1 ring-inset ring-[#E6EEF5] hover:text-[#0A2A43] hover:ring-[#CBD5E1]"
+                }`}
+              >
+                <ChipIcon className={`h-3.5 w-3.5 ${kind === key ? "text-[#5EEAD4]" : "text-slate-400"}`} aria-hidden />
+                {label}
+              </button>
+            ))}
+          </div>
+
+          {feed.length === 0 ? (
+            <EmptyState icon={Search} title="Nothing matches" hint="Try another name, unit, or date range." />
+          ) : (
+            <div className="mt-2 flex-1">
+              {groups.map((group) => (
+                <section key={group.label} className="mt-3 first:mt-1">
+                  <h4 className="mb-1.5 flex items-center gap-2 pl-[7.65rem] text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
+                    {group.label}
+                    <span className="h-px flex-1 bg-[#EEF3F7]" aria-hidden />
+                  </h4>
+                  <ol className="relative">
+                    <span className="absolute bottom-5 left-[6.025rem] top-5 w-px bg-[#E2EBF2]" aria-hidden />
+                    {group.items.map((item, index) => {
+                      const Icon = item.icon;
+                      const date = parseActivityTimestamp(item.at);
+                      const clock = date ? date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "";
+                      const body = (
+                        <>
+                          <span className="w-[3.9rem] shrink-0 pt-[3px] text-right leading-tight">
+                            <time dateTime={date?.toISOString()} className="block whitespace-nowrap text-[11.5px] font-bold tabular-nums text-[#0A2A43]">
+                              {clock}
+                            </time>
+                            <span className="mt-0.5 block text-[9.5px] font-medium text-slate-400">{relTime(item.at).replace(" ago", "")}</span>
+                          </span>
+                          <span
+                            className={`relative z-[1] mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-full ring-4 ring-white transition-transform duration-200 group-hover:scale-110 ${TONE[item.tone].icon}`}
+                          >
+                            <Icon className="h-3.5 w-3.5" strokeWidth={2.2} aria-hidden />
+                          </span>
+                          <span className="min-w-0 flex-1 pb-1">
+                            <span className="block text-[13px] font-semibold leading-snug text-[#0A2A43]">
+                              <span className={item.wrapMeta ? "line-clamp-2" : "line-clamp-1"}>{item.title}</span>
+                            </span>
+                            <span className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] text-slate-500">
+                              {item.badge ? (
+                                <span className={`inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-px text-[10px] font-semibold ring-1 ring-inset ${TONE[item.badge.tone].badge}`}>
+                                  {item.badge.label}
+                                </span>
+                              ) : null}
+                              {item.meta && item.meta !== "System" ? <span className="min-w-0 truncate">{item.meta}</span> : null}
+                              {item.source === "system" ? <span className="text-slate-400">Automated</span> : null}
+                            </span>
+                            {item.origin ? (
+                              <span className="mt-1 flex min-w-0 items-center gap-1 text-[10.5px] text-slate-400">
+                                <MapPin className="h-3 w-3 shrink-0" aria-hidden />
+                                <span className="truncate">{item.origin}</span>
+                              </span>
+                            ) : null}
+                          </span>
+                          {item.href ? (
+                            <ArrowRight className="mt-1 h-3.5 w-3.5 shrink-0 -translate-x-1 text-[#0F766E] opacity-0 transition-all duration-200 group-hover:translate-x-0 group-hover:opacity-100" aria-hidden />
+                          ) : null}
+                        </>
+                      );
+                      const rowClass = "group relative flex items-start gap-3 rounded-2xl px-2 py-2 transition-colors";
+                      return (
+                        <li key={item.key} className="studio-rise" style={{ animationDelay: `${index * 45}ms` }}>
+                          {item.href ? (
+                            <Link href={item.href} className={`${rowClass} hover:bg-[#F5FBFA]`}>
+                              {body}
+                            </Link>
+                          ) : (
+                            <div className={`${rowClass} hover:bg-[#FAFCFD]`}>{body}</div>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </section>
+              ))}
+              {feed.length > limit ? (
+                <button
+                  type="button"
+                  onClick={() => setLimit((current) => current + 6)}
+                  className="mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-[#DCE6EE] py-2 text-[12px] font-semibold text-[#0F766E] transition-colors hover:border-[#99E3D8] hover:bg-[#F5FBFA]"
+                >
+                  Show {Math.min(6, feed.length - limit)} more
+                  <ChevronDown className="h-3.5 w-3.5" strokeWidth={2.4} aria-hidden />
+                </button>
+              ) : null}
+            </div>
+          )}
+        </>
       ) : events.length === 0 ? (
         <EmptyState icon={CalendarDays} title="No upcoming events" hint="Publish an event and it will show up here with a countdown." />
       ) : (
         <ul className="mt-3 space-y-2">
-          {events.slice(0, 4).map((event) => {
+          {events.slice(0, 5).map((event) => {
             const when = eventWhen(event);
             return (
               <li key={event.id}>
-                <Link href="/admin/events" className="group flex items-center gap-3 rounded-2xl border border-[#EEF3F7] px-3 py-2.5 transition-all hover:border-[#CDEFE8] hover:bg-[#F7FDFC]">
-                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-[#14B8A6] to-[#0F766E] text-white shadow-[0_8px_16px_-10px_rgba(15,118,110,0.9)]">
+                <Link
+                  href="/admin/events"
+                  className="group flex items-center gap-3 rounded-2xl border border-[#EEF3F7] px-3 py-2.5 transition-all hover:border-[#FBE3B0] hover:bg-[#FFFCF5]"
+                >
+                  <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#FEF3DC] text-[#B45309] ring-1 ring-inset ring-[#FBE3B0]">
                     <span className="text-center leading-none">
                       <span className="block text-[15px] font-bold tabular-nums">{when.day}</span>
-                      <span className="block text-[9px] font-semibold uppercase tracking-wider opacity-90">{when.month}</span>
+                      <span className="block text-[9px] font-semibold uppercase tracking-wider">{when.month}</span>
                     </span>
                   </span>
                   <span className="min-w-0 flex-1">
@@ -1333,7 +1529,7 @@ function ActivityPanel({
                       ) : null}
                     </span>
                   </span>
-                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-[#0F766E]" aria-hidden />
+                  <ArrowRight className="h-4 w-4 shrink-0 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-[#B45309]" aria-hidden />
                 </Link>
               </li>
             );
@@ -1583,9 +1779,6 @@ export function CommunityDashboardStudio({ data, adminName }: { data: AdminDashb
   }, [data.request_mix, mixView]);
 
   const weekly = studio.requests_weekly;
-  const thisMonthRequests = weekly.this_month.reduce((s, v) => s + v, 0);
-  const lastMonthRequests = weekly.last_month.reduce((s, v) => s + v, 0);
-  const requestDelta = lastMonthRequests > 0 ? Math.round(((thisMonthRequests - lastMonthRequests) / lastMonthRequests) * 100) : null;
   const amenityTotal = studio.amenity_usage.reduce((sum, item) => sum + item.bookings, 0);
 
   const invites = stats.invitation_sent_members ?? 0;
@@ -1782,38 +1975,14 @@ export function CommunityDashboardStudio({ data, adminName }: { data: AdminDashb
       {/* Request trend + activity */}
       <div id="studio-activity" className="grid scroll-mt-24 gap-4 lg:grid-cols-[1fr_1.05fr]">
         <section className={`${card} flex flex-col p-5 sm:p-6`}>
-          <CardHeader
-            icon={TrendingUp}
-            title="Service request trends"
-            subtitle="Requests raised per week"
-            action={
-              <div className="hidden items-center gap-3 text-[11px] font-semibold text-slate-500 sm:flex">
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-4 rounded-full bg-[#14B8A6]" /> This month
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <span className="h-2 w-4 rounded-full bg-[#1B4F8A]" /> Last month
-                </span>
-              </div>
-            }
-          />
-          <div className="mt-3 flex flex-1 flex-col justify-center">
-            <RequestTrendChart thisMonth={weekly.this_month} lastMonth={weekly.last_month} />
-          </div>
-          <div className="mt-3 grid grid-cols-3 divide-x divide-[#EEF3F7] rounded-2xl bg-[#F7FAFC] py-2.5 ring-1 ring-inset ring-[#EEF3F7]">
-            {[
-              { label: "This month", value: thisMonthRequests, extra: requestDelta != null ? <DeltaPill value={requestDelta} suffix="%" neutralLabel="flat" /> : null },
-              { label: "Open now", value: stats.open_reports, extra: null },
-              { label: "Resolved", value: studio.requests_resolved, extra: null },
-            ].map((tile) => (
-              <div key={tile.label} className="px-3 text-center">
-                <p className="flex items-center justify-center gap-1.5 text-[1.05rem] font-bold tabular-nums text-[#0A2A43]">
-                  {tile.value}
-                  {tile.extra}
-                </p>
-                <p className="text-[10.5px] font-medium text-slate-500">{tile.label}</p>
-              </div>
-            ))}
+          <CardHeader icon={TrendingUp} title="Service requests" subtitle="Daily volume, compared with the period before" />
+          <div className="mt-5 flex flex-1 flex-col">
+            <ServiceRequestsChart
+              daily={studio.requests_daily ?? []}
+              open={studio.requests_open ?? 0}
+              resolved={studio.requests_resolved}
+              tracked={studio.requests_tracked}
+            />
           </div>
         </section>
 
@@ -1860,7 +2029,7 @@ export function CommunityDashboardStudio({ data, adminName }: { data: AdminDashb
                 tone: SERIES[2],
                 value: String(studio.requests_tracked),
                 label: "Service requests",
-                extra: stats.open_reports > 0 ? <span className="text-[10.5px] font-bold text-[#B45309]">{stats.open_reports} open</span> : null,
+                extra: (studio.requests_open ?? 0) > 0 ? <span className="text-[10.5px] font-bold text-[#B45309]">{studio.requests_open} open</span> : null,
                 href: "/admin/complaints",
               },
               {

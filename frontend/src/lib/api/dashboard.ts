@@ -117,6 +117,23 @@ export interface AdminDashboardActivityLog {
   severity: string;
   log_type: string;
   user_name: string | null;
+  user_role?: string | null;
+  /** Human role, such as Resident or Community Admin. */
+  user_role_label?: string | null;
+  /** What happened, without repeating the person's name. */
+  activity?: string | null;
+  /** Destination community for a community switch. */
+  community_name?: string | null;
+  from_community_name?: string | null;
+  to_community_name?: string | null;
+  /** Unit in the community they switched to, when they have one. */
+  unit_number?: string | null;
+  /** Device, app, and network for a sign-in or sign-out. */
+  origin?: string | null;
+  client?: string | null;
+  /** Web admin, Mobile app, Resident site, Email, or Phone. */
+  channel?: string | null;
+  ip_address?: string | null;
   created_at: string;
 }
 
@@ -153,12 +170,16 @@ export interface AdminDashboardStudio {
   total_units: number;
   amenity_usage: AdminDashboardAmenityUsage[];
   requests_weekly: { this_month: number[]; last_month: number[] };
+  /** Requests per day and category, last 180 days (YYYY-MM-DD). */
+  requests_daily?: { date: string; category: string; count: number }[];
   requests_tracked: number;
+  /** Complaints that are not resolved, closed, or cancelled. */
+  requests_open?: number;
   requests_resolved: number;
   resolution_rate: number | null;
   recent_requests: AdminDashboardRecentRequest[];
   upcoming_events: AdminDashboardUpcomingEvent[];
-  /** Community activity without sign-in / session noise. */
+  /** Community activity, including who signed in and from where. */
   activity_feed?: AdminDashboardActivityLog[];
 }
 

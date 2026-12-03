@@ -6,6 +6,7 @@ use App\Support\ActivityActionCatalog;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 class ActivityLogQueryService
@@ -32,6 +33,7 @@ class ActivityLogQueryService
             ->leftJoin('communities as c', 'c.id', '=', 'a.community_id')
             ->select([
                 'a.id',
+                'a.user_id',
                 'a.log_type',
                 'a.action',
                 'a.description',
@@ -169,6 +171,13 @@ class ActivityLogQueryService
         if ($request->filled('date_to')) {
             $query->whereDate('a.created_at', '<=', $request->get('date_to'));
         }
+        if ($from = $this->parseInstant($request->get('occurred_from'))) {
+            $query->where('a.created_at', '>=', $from);
+        }
+        if ($to = $this->parseInstant($request->get('occurred_to'))) {
+            $query->where('a.created_at', '<=', $to);
+        }
+        $this->applyActivityGroup($query, (string) $request->get('activity_group', ''));
 
         if ($request->filled('community_id') && empty($request->attributes->get('activity_community_locked'))) {
             $query->where('a.community_id', (int) $request->get('community_id'));
@@ -212,13 +221,91 @@ class ActivityLogQueryService
         }
     }
 
+    private function parseInstant(mixed $value): ?Carbon
+    {
+        $raw = trim((string) $value);
+        if ($raw === '') {
+            return null;
+        }
+
+        try {
+            return Carbon::parse($raw)->utc();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Kind of activity, so one control can cover a family of actions.
+     */
+    private function applyActivityGroup(Builder $query, string $group): void
+    {
+        $group = strtolower(trim($group));
+        if ($group === '' || $group === 'all') {
+            return;
+        }
+
+        $query->where(function (Builder $inner) use ($group) {
+            match ($group) {
+                'switches' => $inner->where('a.action', 'like', 'switched_%'),
+                'people' => $inner->where(function (Builder $people) {
+                    $people->where('a.action', 'like', 'member_%')
+                        ->orWhere('a.action', 'like', 'family_%')
+                        ->orWhere('a.action', 'like', 'guest_%')
+                        ->orWhere('a.action', 'like', 'user_%')
+                        ->orWhere('a.action', 'like', 'community_admin_%');
+                }),
+                'notices' => $inner->where(function (Builder $notices) {
+                    $notices->where('a.action', 'like', 'notice_%')
+                        ->orWhere('a.action', 'like', 'event_%')
+                        ->orWhere('a.action', 'like', 'alert_%');
+                }),
+                'feed' => $inner->where(function (Builder $feed) {
+                    $feed->where('a.action', 'like', 'post_%')
+                        ->orWhere('a.action', 'like', 'comment_%');
+                }),
+                'amenities' => $inner->where(function (Builder $amenities) {
+                    $amenities->where('a.action', 'like', 'amenity_%')
+                        ->orWhere('a.action', 'like', 'booking_%');
+                }),
+                'payments' => $inner->where(function (Builder $payments) {
+                    $payments->where('a.action', 'like', 'plaid_%')
+                        ->orWhere('a.action', 'like', 'payment%')
+                        ->orWhere('a.action', 'like', '%bill%')
+                        ->orWhere('a.action', 'like', 'stripe_%');
+                }),
+                'marketplace' => $inner->where(function (Builder $market) {
+                    $market->where('a.action', 'like', 'listing_%')
+                        ->orWhere('a.action', 'like', 'deal_%')
+                        ->orWhere('a.action', 'like', 'business_%');
+                }),
+                'access' => $inner->where(function (Builder $access) {
+                    $access->whereIn('a.action', ['login', 'logout', 'failed_login'])
+                        ->orWhere('a.action', 'like', '%login%')
+                        ->orWhere('a.action', 'like', '%otp%')
+                        ->orWhere('a.action', 'like', 'password%');
+                }),
+                'documents' => $inner->where(function (Builder $documents) {
+                    $documents->where('a.action', 'like', '%document%')
+                        ->orWhere('a.action', 'like', '%rule%');
+                }),
+                default => $inner->whereRaw('1 = 1'),
+            };
+        });
+    }
+
     /**
      * @return array<string, mixed>
      */
     public function present(LengthAwarePaginator $result): array
     {
-        $items = collect($result->items())->map(function ($row) {
+        $rows = collect($result->items());
+        $communityNames = ActivityLogService::communityNamesForLogs($rows);
+        $unitLabels = ActivityLogService::unitLabelsFor(ActivityLogService::communitySwitchUnitPairs($rows));
+
+        $items = $rows->map(function ($row) use ($communityNames, $unitLabels) {
             $formatted = ActivityActionCatalog::formatLogRow($row);
+            $switch = ActivityLogService::describeCommunitySwitch($row, $communityNames, $unitLabels);
 
             $meta = is_array($formatted['meta'] ?? null) ? $formatted['meta'] : [];
             $changes = is_array($formatted['changes'] ?? null) ? $formatted['changes'] : [];
@@ -235,6 +322,7 @@ class ActivityLogQueryService
 
             return array_merge($formatted, [
                 'log_type' => $row->log_type ?? 'user',
+                'description' => is_array($switch) ? $switch['description'] : $formatted['description'],
                 'user_name' => $row->user_name ?? $formatted['performed_by'] ?? null,
                 'user_email' => $row->user_email ?? null,
                 'user_role' => $row->actor_role ?? $row->user_role ?? null,
@@ -246,7 +334,7 @@ class ActivityLogQueryService
                 'active_mode' => $formatted['active_mode'] ?? ($meta['active_mode'] ?? $row->actor_role ?? null),
                 'subject_user_id' => isset($row->subject_user_id) ? (int) $row->subject_user_id : null,
                 'community_id' => isset($row->community_id) ? (int) $row->community_id : null,
-                'community_name' => $row->community_name ?? null,
+                'community_name' => is_array($switch) ? ($switch['to_community_name'] ?? $row->community_name ?? null) : ($row->community_name ?? null),
                 'module' => $row->module ?? $formatted['module'] ?? null,
                 'status' => $formatted['status'] ?? $row->status ?? null,
                 'request_id' => $row->request_id ?? null,

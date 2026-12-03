@@ -4419,3 +4419,22 @@ iframe[src*="cdn.plaid.com"] {
   height: 34px;
   max-width: none;
 }
+
+/* Request trends: the current (unfinished) week is striped with an amber cap. */
+.studio-bar--live {
+  background-image: repeating-linear-gradient(135deg, rgba(255, 255, 255, 0.32) 0 4px, transparent 4px 8px);
+  box-shadow: inset 0 3px 0 #f59e0b;
+}
+
+/* Horizontal bars grow in from the left. */
+.studio-grow-x {
+  transform-origin: left;
+  animation: studio-grow-x 0.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes studio-grow-x {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .studio-grow-x { animation: none !important; }
+}

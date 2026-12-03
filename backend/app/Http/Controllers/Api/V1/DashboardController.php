@@ -8,6 +8,7 @@ use App\Models\ContactSubmission;
 use App\Models\FamilyAddMemberRequest;
 use App\Models\Region;
 use App\Models\User;
+use App\Services\ActivityLogService;
 use App\Services\AdminRoleService;
 use App\Services\AmenitySharedBillService;
 use App\Services\MemberLifecycleStatus;
@@ -294,35 +295,19 @@ class DashboardController extends Controller
             ->values()
             ->all();
 
-        $recentActivity = DB::table('activity_logs')
-            ->leftJoin('users', 'users.id', '=', 'activity_logs.user_id')
-            ->select([
-                'activity_logs.id',
-                'activity_logs.action',
-                'activity_logs.description',
-                'activity_logs.severity',
-                'activity_logs.log_type',
-                'activity_logs.created_at',
-                'users.name as user_name',
-            ])
-            ->when($communityId, fn ($q) => $q->whereIn('activity_logs.user_id', function ($sub) use ($communityId) {
-                $sub->from('community_memberships')
-                    ->where('community_id', $communityId)
-                    ->select('user_id');
-            }))
-            ->orderByDesc('activity_logs.created_at')
-            ->limit(10)
-            ->get()
-            ->map(fn ($row) => [
-                'id'          => $row->id,
-                'action'      => $row->action,
-                'description' => $row->description,
-                'severity'    => $row->severity,
-                'log_type'    => $row->log_type,
-                'user_name'   => $row->user_name,
-                'created_at'  => $row->created_at,
-            ])
-            ->values();
+        $recentActivity = $this->presentDashboardActivity(
+            DB::table('activity_logs')
+                ->leftJoin('users', 'users.id', '=', DB::raw('COALESCE(activity_logs.actor_user_id, activity_logs.user_id)'))
+                ->select($this->dashboardActivityColumns())
+                ->when($communityId, fn ($q) => $q->whereIn('activity_logs.user_id', function ($sub) use ($communityId) {
+                    $sub->from('community_memberships')
+                        ->where('community_id', $communityId)
+                        ->select('user_id');
+                }))
+                ->orderByDesc('activity_logs.created_at')
+                ->limit(10)
+                ->get()
+        );
 
         $pendingActions = $this->buildPendingActions($communityId, $request, $amenityBills, $serviceBills);
 
@@ -457,6 +442,8 @@ class DashboardController extends Controller
         $lastMonth = array_fill(0, 5, 0);
         $tracked = 0;
         $resolved = 0;
+        $openRequests = 0;
+        $requestsDaily = [];
         $recentRequests = [];
         if (Schema::hasTable('complaints')) {
             $base = DB::table('complaints')
@@ -492,6 +479,26 @@ class DashboardController extends Controller
                 }
             }
 
+            $openRequests = (clone $base)
+                ->whereNotIn('status', ['resolved', 'closed', 'cancelled'])
+                ->count();
+
+            // Daily counts by category for the dashboard chart (current range + an equal comparison window).
+            $dailyBuckets = [];
+            $dailyRows = (clone $base)
+                ->where('created_at', '>=', now()->subDays(179)->startOfDay())
+                ->selectRaw('DATE(created_at) as day, category, COUNT(*) as aggregate')
+                ->groupBy('day', 'category')
+                ->get();
+            foreach ($dailyRows as $row) {
+                $key = $row->day.'|'.$this->requestMixBucket((string) $row->category);
+                $dailyBuckets[$key] = ($dailyBuckets[$key] ?? 0) + (int) $row->aggregate;
+            }
+            foreach ($dailyBuckets as $key => $count) {
+                [$day, $category] = explode('|', $key, 2);
+                $requestsDaily[] = ['date' => $day, 'category' => $category, 'count' => $count];
+            }
+
             $recentRequests = (clone $base)
                 ->orderByDesc('created_at')
                 ->limit(6)
@@ -524,40 +531,38 @@ class DashboardController extends Controller
             ->values()
             ->all();
 
-        // Community activity without sign-in / session chatter.
+        // Community activity, including who signed in and from where.
+        // Password, OTP, token, and session rows stay out.
         $activityFeed = [];
         if (Schema::hasTable('activity_logs')) {
-            $activityFeed = DB::table('activity_logs')
-                ->leftJoin('users', 'users.id', '=', 'activity_logs.user_id')
-                ->when($communityId, fn ($q) => $q->whereIn('activity_logs.user_id', function ($sub) use ($communityId) {
-                    $sub->from('community_memberships')
-                        ->where('community_id', $communityId)
-                        ->select('user_id');
-                }))
-                ->whereRaw("LOWER(CONCAT_WS(' ', activity_logs.action, activity_logs.log_type)) NOT REGEXP 'log[ _-]?in|log[ _-]?out|sign(ed)?[ _-]?(in|out)|otp|password|token|session|unlik'")
-                ->whereRaw("LOWER(COALESCE(activity_logs.description, '')) NOT LIKE 'signed in%'")
-                ->orderByDesc('activity_logs.created_at')
-                ->limit(8)
-                ->get([
-                    'activity_logs.id',
-                    'activity_logs.action',
-                    'activity_logs.description',
-                    'activity_logs.severity',
-                    'activity_logs.log_type',
-                    'activity_logs.created_at',
-                    'users.name as user_name',
-                ])
-                ->map(fn ($row) => [
-                    'id'          => (int) $row->id,
-                    'action'      => $row->action,
-                    'description' => $row->description,
-                    'severity'    => $row->severity,
-                    'log_type'    => $row->log_type,
-                    'user_name'   => $row->user_name,
-                    'created_at'  => $row->created_at,
-                ])
-                ->values()
-                ->all();
+            $activityFeed = $this->presentDashboardActivity(
+                DB::table('activity_logs')
+                    ->leftJoin('users', 'users.id', '=', DB::raw('COALESCE(activity_logs.actor_user_id, activity_logs.user_id)'))
+                    ->when($communityId, function ($q) use ($communityId) {
+                        $q->where(function ($inner) use ($communityId) {
+                            $inner->where('activity_logs.community_id', $communityId)
+                                ->orWhere(function ($people) use ($communityId) {
+                                    $people->where('activity_logs.log_type', 'user')
+                                        ->whereIn('activity_logs.user_id', function ($sub) use ($communityId) {
+                                            $sub->from('community_memberships')
+                                                ->where('community_id', $communityId)
+                                                ->select('user_id');
+                                        });
+                                });
+                        });
+                    })
+                    ->where(function ($q) {
+                        $q->whereIn('activity_logs.action', ['login', 'logout', 'failed_login', 'guest_login'])
+                            ->orWhere(function ($other) {
+                                $other->whereRaw("LOWER(CONCAT_WS(' ', activity_logs.action, activity_logs.log_type)) NOT REGEXP 'log[ _-]?in|log[ _-]?out|sign(ed)?[ _-]?(in|out)|otp|password|token|session|unlik'")
+                                    ->whereRaw("LOWER(COALESCE(activity_logs.description, '')) NOT LIKE 'signed in%'")
+                                    ->whereRaw("LOWER(COALESCE(activity_logs.description, '')) NOT LIKE 'signed out%'");
+                            });
+                    })
+                    ->orderByDesc('activity_logs.created_at')
+                    ->limit(80)
+                    ->get($this->dashboardActivityColumns())
+            );
         }
 
         return [
@@ -565,7 +570,9 @@ class DashboardController extends Controller
             'total_units'       => $totalUnits,
             'amenity_usage'     => $amenityUsage,
             'requests_weekly'   => ['this_month' => $thisMonth, 'last_month' => $lastMonth],
+            'requests_daily'    => $requestsDaily,
             'requests_tracked'  => $tracked,
+            'requests_open'     => $openRequests,
             'requests_resolved' => $resolved,
             'resolution_rate'   => $tracked > 0 ? (int) round(($resolved / $tracked) * 100) : null,
             'recent_requests'   => $recentRequests,
@@ -1673,5 +1680,83 @@ class DashboardController extends Controller
         }
 
         return $out;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function dashboardActivityColumns(): array
+    {
+        return [
+            'activity_logs.id',
+            'activity_logs.user_id',
+            'activity_logs.actor_user_id',
+            'activity_logs.action',
+            'activity_logs.description',
+            'activity_logs.severity',
+            'activity_logs.log_type',
+            'activity_logs.created_at',
+            'activity_logs.meta',
+            'activity_logs.community_id',
+            'activity_logs.entity_type',
+            'activity_logs.entity_id',
+            'activity_logs.ip_address',
+            'activity_logs.user_agent',
+            'users.name as user_name',
+            'users.role as user_role',
+        ];
+    }
+
+    /**
+     * @param  iterable<mixed>  $rows
+     * @return list<array<string, mixed>>
+     */
+    private function presentDashboardActivity(iterable $rows): array
+    {
+        $rows = collect($rows)->values();
+        $communityNames = ActivityLogService::communityNamesForLogs($rows);
+        $unitLabels = ActivityLogService::unitLabelsFor(array_merge(
+            ActivityLogService::communitySwitchUnitPairs($rows),
+            ActivityLogService::accessUnitPairs($rows),
+        ));
+
+        return $rows->map(function ($row) use ($communityNames, $unitLabels) {
+            $meta = ActivityLogService::decodeMeta($row->meta ?? null);
+            $switch = ActivityLogService::describeCommunitySwitch($row, $communityNames, $unitLabels);
+            $access = is_array($switch) ? null : ActivityLogService::describeAccess($row, $communityNames, $unitLabels);
+            $name = trim((string) ($row->user_name ?? ''));
+            if ($name === '') {
+                $name = trim((string) ($meta['actor_name'] ?? ''));
+            }
+            if (($name === '' || strcasecmp($name, 'System') === 0) && is_array($access) && is_string($access['attempted_as'] ?? null) && $access['attempted_as'] !== '') {
+                $name = $access['attempted_as'];
+            }
+            $role = $row->user_role ?: ($meta['account_role'] ?? $meta['actor_role'] ?? null);
+            $roleLabel = is_array($switch) ? ($switch['role_label'] ?? null) : null;
+            if (! is_string($roleLabel) || $roleLabel === '') {
+                $roleLabel = is_string($role) && $role !== '' ? ActivityLogService::roleLabel($role) : null;
+            }
+
+            return [
+                'id'                    => (int) $row->id,
+                'action'                => $row->action,
+                'description'           => is_array($switch) ? $switch['description'] : (is_array($access) ? $access['description'] : $row->description),
+                'activity'              => is_array($switch) ? $switch['summary'] : (is_array($access) ? $access['summary'] : null),
+                'severity'              => $row->severity,
+                'log_type'              => $row->log_type,
+                'user_name'             => $name !== '' ? $name : null,
+                'user_role'             => is_string($role) && $role !== '' ? $role : null,
+                'user_role_label'       => $roleLabel,
+                'community_name'        => is_array($switch) ? $switch['to_community_name'] : (is_array($access) ? $access['community_name'] : null),
+                'from_community_name'   => is_array($switch) ? $switch['from_community_name'] : null,
+                'to_community_name'     => is_array($switch) ? $switch['to_community_name'] : null,
+                'unit_number'           => is_array($switch) ? $switch['unit_number'] : (is_array($access) ? $access['unit_number'] : null),
+                'origin'                => is_array($access) ? $access['origin'] : null,
+                'client'                => is_array($access) ? $access['client'] : null,
+                'channel'               => is_array($access) ? $access['channel'] : null,
+                'ip_address'            => is_array($access) ? $access['ip_address'] : ($row->ip_address ?? null),
+                'created_at'            => ActivityLogService::isoTimestamp($row->created_at) ?? $row->created_at,
+            ];
+        })->values()->all();
     }
 }

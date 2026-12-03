@@ -8,6 +8,7 @@ use App\Models\InviteCode;
 use App\Models\Region;
 use App\Models\User;
 use App\Services\UnitRegistrationPackageService;
+use App\Services\UserActingContextService;
 use Database\Seeders\SystemAdminSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -786,5 +787,180 @@ class AdminDashboardStatsTest extends TestCase
             $afterReject->where('user_id', $newResident->id),
         );
         $this->assertCount(1, $afterReject->where('type', 'unit_registration')->where('id', $addonId));
+    }
+
+    public function test_dashboard_activity_names_who_switched_community_and_where(): void
+    {
+        $this->seed(SystemAdminSeeder::class);
+
+        $region = Region::query()->create([
+            'title'       => 'Switch Metro',
+            'area'        => 'Cairo',
+            'state'       => 'EG',
+            'users_label' => '0 users',
+            'sort_order'  => 1,
+            'status'      => 'active',
+        ]);
+
+        $oak = Community::query()->create([
+            'name'          => 'Oak Valley Switch',
+            'region_id'     => $region->id,
+            'region'        => $region->title,
+            'status'        => 'active',
+            'review_status' => 'approved',
+        ]);
+        $palm = Community::query()->create([
+            'name'          => 'Palm Residences Switch',
+            'region_id'     => $region->id,
+            'region'        => $region->title,
+            'status'        => 'active',
+            'review_status' => 'approved',
+        ]);
+        $cedar = Community::query()->create([
+            'name'          => 'Cedar Court Switch',
+            'region_id'     => $region->id,
+            'region'        => $region->title,
+            'status'        => 'active',
+            'review_status' => 'approved',
+        ]);
+
+        $alex = User::factory()->create([
+            'name'                         => 'Alex Rivera',
+            'role'                         => 'resident',
+            'status'                       => 'active',
+            'active_context_community_id'  => $oak->id,
+        ]);
+        $sam = User::factory()->create([
+            'name'   => 'Sam Cole',
+            'role'   => 'resident',
+            'status' => 'active',
+        ]);
+
+        foreach ([$oak, $palm] as $community) {
+            CommunityMembership::query()->create([
+                'user_id'      => $alex->id,
+                'community_id' => $community->id,
+                'role'         => 'member',
+                'status'       => 'approved',
+            ]);
+        }
+        $this->attachActiveUnit($alex->id, $oak->id, '101');
+        $this->attachActiveUnit($alex->id, $palm->id, '202');
+        $this->attachActiveUnit($sam->id, $cedar->id, '14');
+
+        DB::table('activity_logs')->insert([
+            'log_type'     => 'user',
+            'user_id'      => $sam->id,
+            'action'       => 'switched_community',
+            'description'  => 'Switched active community',
+            'entity_type'  => 'Community',
+            'entity_id'    => $cedar->id,
+            'community_id' => $cedar->id,
+            'severity'     => 'info',
+            'meta'         => json_encode(['community_id' => $cedar->id, 'module' => 'Auth']),
+            'created_at'   => now()->subHours(5),
+            'updated_at'   => now()->subHours(5),
+        ]);
+
+        Sanctum::actingAs($alex);
+        UserActingContextService::switchCommunity($alex->fresh(), $palm->id);
+
+        DB::table('activity_logs')->insert([
+            'log_type'     => 'user',
+            'user_id'      => $alex->id,
+            'action'       => 'login',
+            'description'  => 'Signed in to Havena',
+            'community_id' => $palm->id,
+            'ip_address'   => '203.0.113.10',
+            'user_agent'   => 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+            'severity'     => 'info',
+            'meta'         => json_encode(['channel' => 'web-admin', 'module' => 'Auth']),
+            'created_at'   => now()->subMinutes(3),
+            'updated_at'   => now()->subMinutes(3),
+        ]);
+        DB::table('activity_logs')->insert([
+            'log_type'     => 'user',
+            'user_id'      => $alex->id,
+            'action'       => 'password_reset',
+            'description'  => 'Password reset requested',
+            'community_id' => $palm->id,
+            'severity'     => 'info',
+            'created_at'   => now()->subMinute(),
+            'updated_at'   => now()->subMinute(),
+        ]);
+
+        $this->assertDatabaseHas('activity_logs', [
+            'user_id'     => $alex->id,
+            'action'      => 'switched_community',
+            'description' => 'Alex Rivera (Resident) switched from Oak Valley Switch to Palm Residences Switch · Unit 202',
+        ]);
+
+        Sanctum::actingAs(User::query()->where('email', 'admin@havena.app')->firstOrFail());
+        $response = $this->getJson('/api/v1/admin/dashboard/stats');
+        $response->assertOk();
+
+        $feed = collect($response->json('data.studio.activity_feed'));
+        $alexRow = $feed->firstWhere('user_name', 'Alex Rivera');
+        $samRow = $feed->firstWhere('user_name', 'Sam Cole');
+
+        $this->assertNotNull($alexRow);
+        $this->assertSame('resident', $alexRow['user_role']);
+        $this->assertSame('Resident', $alexRow['user_role_label']);
+        $this->assertSame('Oak Valley Switch', $alexRow['from_community_name']);
+        $this->assertSame('Palm Residences Switch', $alexRow['to_community_name']);
+        $this->assertSame('202', $alexRow['unit_number']);
+        $this->assertSame('Switched from Oak Valley Switch to Palm Residences Switch · Unit 202', $alexRow['activity']);
+        $this->assertSame('Alex Rivera (Resident) switched from Oak Valley Switch to Palm Residences Switch · Unit 202', $alexRow['description']);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/', (string) $alexRow['created_at']);
+
+        $this->assertNotNull($samRow);
+        $this->assertSame('Resident', $samRow['user_role_label']);
+        $this->assertNull($samRow['from_community_name']);
+        $this->assertSame('Cedar Court Switch', $samRow['to_community_name']);
+        $this->assertSame('14', $samRow['unit_number']);
+        $this->assertSame('Switched to Cedar Court Switch · Unit 14', $samRow['activity']);
+        $this->assertSame('Sam Cole (Resident) switched to Cedar Court Switch · Unit 14', $samRow['description']);
+        $this->assertMatchesRegularExpression('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/', (string) $samRow['created_at']);
+
+        $login = $feed->firstWhere('action', 'login');
+        $this->assertNotNull($login);
+        $this->assertSame('Alex Rivera', $login['user_name']);
+        $this->assertSame('Signed in to Palm Residences Switch · Unit 202', $login['activity']);
+        $this->assertSame('Chrome on Windows · 203.0.113.10', $login['origin']);
+        $this->assertSame('Web admin', $login['channel']);
+        $this->assertSame(
+            'Alex Rivera (Resident) signed in to Palm Residences Switch · Unit 202 from Chrome on Windows · 203.0.113.10',
+            $login['description'],
+        );
+        $this->assertNull($feed->firstWhere('action', 'password_reset'));
+
+        $recent = collect($response->json('data.recent_activity'));
+        $this->assertSame(
+            'Alex Rivera (Resident) switched from Oak Valley Switch to Palm Residences Switch · Unit 202',
+            $recent->firstWhere('user_name', 'Alex Rivera')['description'] ?? null,
+        );
+    }
+
+    private function attachActiveUnit(int $userId, int $communityId, string $unitNumber): void
+    {
+        $unitId = DB::table('units')->insertGetId([
+            'community_id'           => $communityId,
+            'unit_number'            => $unitNumber,
+            'unit_number_normalized' => $unitNumber,
+            'kind'                   => 'residential',
+            'status'                 => 'active',
+            'created_at'             => now(),
+            'updated_at'             => now(),
+        ]);
+
+        DB::table('unit_residents')->insert([
+            'unit_id'      => $unitId,
+            'community_id' => $communityId,
+            'user_id'      => $userId,
+            'status'       => 'active',
+            'joined_at'    => now(),
+            'created_at'   => now(),
+            'updated_at'   => now(),
+        ]);
     }
 }

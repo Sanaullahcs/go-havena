@@ -242,20 +242,46 @@ class UserActingContextService
             ]);
         }
 
+        $previousId = $user->active_context_community_id ? (int) $user->active_context_community_id : null;
+        $actingRole = self::effectiveMode($user);
+        $roleLabel = ActivityLogService::roleLabel($actingRole);
+        $communityIds = array_values(array_unique(array_filter([$previousId, $communityId])));
+        $communityNames = $communityIds === []
+            ? collect()
+            : DB::table('communities')->whereIn('id', $communityIds)->pluck('name', 'id');
+        $toName = (string) ($communityNames[$communityId] ?? '');
+        $fromName = $previousId ? (string) ($communityNames[$previousId] ?? '') : '';
+        $unitLabels = ActivityLogService::unitLabelsFor([[(int) $user->id, $communityId]]);
+        $unit = $unitLabels[$user->id.':'.$communityId] ?? '';
+        $actorName = trim((string) ($user->name ?? ''));
+        $occurredAt = now()->utc()->toIso8601String();
+        $detail = ActivityLogService::communitySwitchDetail($actorName, $fromName, $toName, $unit, $roleLabel);
+
         $user->active_context_community_id = $communityId;
         $user->save();
 
         ActivityLogService::user(
             'switched_community',
-            'Switched active community',
+            $detail['description'],
             'Community',
             $communityId,
             'info',
             (int) $user->id,
             [
                 'community_id' => $communityId,
+                'community_name' => $toName !== '' ? $toName : null,
+                'from_community_id' => $previousId,
+                'from_community_name' => $fromName !== '' ? $fromName : null,
+                'to_community_id' => $communityId,
+                'to_community_name' => $toName !== '' ? $toName : null,
+                'unit_number' => $unit !== '' ? $unit : null,
+                'actor_name' => $actorName !== '' ? $actorName : null,
+                'actor_role_label' => $roleLabel,
+                'account_role' => (string) ($user->role ?? '') !== '' ? (string) $user->role : null,
+                'activity_summary' => $detail['summary'],
+                'occurred_at' => $occurredAt,
                 'module' => 'Auth',
-                'active_context' => self::effectiveMode($user),
+                'active_context' => $actingRole,
             ],
         );
 

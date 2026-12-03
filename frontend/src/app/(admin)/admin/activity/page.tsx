@@ -1,10 +1,9 @@
 "use client";
 
-import { ClearableInput } from "@/components/admin/clearable-field";
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminPanel, DtPagination, StatTile } from "@/components/admin/ui";
-import { ActivityLogRow, SEV_CONFIG } from "@/components/admin/activity/activity-log-row";
+import { ActivityFilters, activityRangeBounds, type ActivityGroup, type ActivityRangePreset } from "@/components/admin/activity/activity-filters";
+import { ActivityLogRow } from "@/components/admin/activity/activity-log-row";
 import { DashboardEmptyState, DashboardHero } from "@/components/admin/dashboard/dashboard-shared";
 import { PageLoader } from "@/components/shared/page-states";
 import { TableLoadingOverlay, TableProgressBar } from "@/components/shared/loaders";
@@ -43,9 +42,12 @@ export default function ActivityLogsPage() {
   const [role, setRole] = useState("");
   const [moduleFilter, setModuleFilter] = useState("");
   const [actionFilter, setActionFilter] = useState("");
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [rangePreset, setRangePreset] = useState<ActivityRangePreset>("all");
+  const [customFrom, setCustomFrom] = useState("");
+  const [customTo, setCustomTo] = useState("");
+  const [activityGroup, setActivityGroup] = useState<ActivityGroup>("all");
   const [statusFilter, setStatusFilter] = useState("");
+  const [ipFilter, setIpFilter] = useState("");
   const [communities, setCommunities] = useState<AdminCommunityOption[]>([]);
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [stats, setStats] = useState<ActivityLogStats | null>(null);
@@ -63,6 +65,19 @@ export default function ActivityLogsPage() {
 
   const isSearchPending = isAdminSearchPending(search, debouncedSearch);
   const listBusy = refreshing;
+  const range = useMemo(() => activityRangeBounds(rangePreset, customFrom, customTo), [rangePreset, customFrom, customTo]);
+  const activeFilterCount = [
+    rangePreset !== "all",
+    activityGroup !== "all",
+    Boolean(communityId),
+    Boolean(role),
+    severity !== "all",
+    Boolean(moduleFilter.trim()),
+    Boolean(actionFilter.trim()),
+    Boolean(statusFilter.trim()),
+    Boolean(ipFilter.trim()),
+    Boolean(search.trim()),
+  ].filter(Boolean).length;
 
   const load = useCallback(async () => {
     if (!hasLoadedOnce.current) setInitialLoading(true);
@@ -81,8 +96,10 @@ export default function ActivityLogsPage() {
           module: moduleFilter || undefined,
           action: actionFilter || undefined,
           status: statusFilter || undefined,
-          dateFrom: dateFrom || undefined,
-          dateTo: dateTo || undefined,
+          occurredFrom: range.invalid ? undefined : range.from,
+          occurredTo: range.invalid ? undefined : range.to,
+          activityGroup,
+          ip: ipFilter || undefined,
         }),
         fetchActivityLogStats().catch(() => null),
       ]);
@@ -100,13 +117,14 @@ export default function ActivityLogsPage() {
       setRefreshing(false);
       hasLoadedOnce.current = true;
     }
-  }, [tab, severity, debouncedSearch, page, communityId, role, moduleFilter, actionFilter, statusFilter, dateFrom, dateTo]);
+  }, [tab, severity, debouncedSearch, page, communityId, role, moduleFilter, actionFilter, statusFilter, ipFilter, activityGroup, range.from, range.to, range.invalid]);
 
   useEffect(() => {
-    const filterKey = `${tab}|${severity}|${debouncedSearch}|${communityId}|${role}|${moduleFilter}|${actionFilter}|${statusFilter}|${dateFrom}|${dateTo}`;
+    if (range.invalid) return;
+    const filterKey = `${tab}|${severity}|${debouncedSearch}|${communityId}|${role}|${moduleFilter}|${actionFilter}|${statusFilter}|${ipFilter}|${activityGroup}|${range.from ?? ""}|${range.to ?? ""}`;
     if (shouldSkipStalePageFetch(filterKey, page, setPage, prevFilterKey)) return;
     void load();
-  }, [tab, severity, debouncedSearch, page, communityId, role, moduleFilter, actionFilter, statusFilter, dateFrom, dateTo, load]);
+  }, [tab, severity, debouncedSearch, page, communityId, role, moduleFilter, actionFilter, statusFilter, ipFilter, activityGroup, range.from, range.to, range.invalid, load]);
 
   useEffect(() => {
     fetchAdminCommunities()
@@ -150,8 +168,6 @@ export default function ActivityLogsPage() {
     [stats],
   );
 
-  const severityOptions: SeverityFilter[] = ["all", "info", "warning", "error", "critical"];
-
   if (initialLoading) return <PageLoader skeleton />;
 
   return (
@@ -173,7 +189,7 @@ export default function ActivityLogsPage() {
 
       <AdminPanel
         title="Audit Trail"
-        description="Filter by actor type, severity, or search keywords."
+        description="Narrow by when it happened, what kind of activity it was, and who did it."
         action={
           <div className="flex items-center gap-2">
             <button type="button" className="nl-btn-secondary" onClick={() => toastSuccess("Log export started. File will be emailed to you.")}>
@@ -213,137 +229,87 @@ export default function ActivityLogsPage() {
           })}
         </div>
 
-        <div className="mb-5 flex flex-wrap items-center gap-2 rounded-2xl border p-3" style={{ borderColor: NL.borderCard, background: NL.surfaceMuted }}>
-          <div className="nl-search-field min-w-[200px] flex-1">
-            <span className="nl-search-icon">
-              <IcoSearch />
-            </span>
-            <ClearableInput
-              type="search"
-              placeholder="Search actor, community, action, or description…"
-              value={search}
-              onChange={(e) => {
-                setSearch(e.target.value);
-                setPage(1);
-              }}
-              className="nl-input h-10 rounded-xl text-[13px]"
-            />
-          </div>
-          <select
-            value={communityId}
-            onChange={(e) => {
-              setCommunityId(e.target.value);
-              setPage(1);
-            }}
-            className="nl-input h-10 w-[11rem] rounded-xl text-[13px]"
-          >
-            <option value="">All communities</option>
-            {communities.map((community) => (
-              <option key={community.id} value={community.id}>
-                {community.name}
-              </option>
-            ))}
-          </select>
-          <select
-            value={role}
-            onChange={(e) => {
-              setRole(e.target.value);
-              setPage(1);
-            }}
-            className="nl-input h-10 w-[10rem] rounded-xl text-[13px]"
-          >
-            <option value="">All roles</option>
-            <option value="resident">Resident</option>
-            <option value="community_admin">Community Admin</option>
-            <option value="guest">Guest</option>
-            <option value="system_admin">System Admin</option>
-          </select>
-          <ClearableInput
-            type="text"
-            placeholder="Module"
-            value={moduleFilter}
-            onChange={(e) => {
-              setModuleFilter(e.target.value);
-              setPage(1);
-            }}
-            className="nl-input h-10 w-[8rem] rounded-xl text-[13px]"
-          />
-          <ClearableInput
-            type="text"
-            placeholder="Action"
-            value={actionFilter}
-            onChange={(e) => {
-              setActionFilter(e.target.value);
-              setPage(1);
-            }}
-            className="nl-input h-10 w-[8rem] rounded-xl text-[13px]"
-          />
-          <ClearableInput
-            type="text"
-            placeholder="Status"
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setPage(1);
-            }}
-            className="nl-input h-10 w-[8rem] rounded-xl text-[13px]"
-          />
-          <ClearableInput
-            type="date"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setPage(1);
-            }}
-            className="nl-input h-10 rounded-xl text-[13px]"
-          />
-          <ClearableInput
-            type="date"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value);
-              setPage(1);
-            }}
-            className="nl-input h-10 rounded-xl text-[13px]"
-          />
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            {severityOptions.map((option) => {
-              const active = severity === option;
-              const sev = option !== "all" ? SEV_CONFIG[option] : null;
-              return (
-                <button
-                  key={option}
-                  type="button"
-                  onClick={() => {
-                    setSeverity(option);
-                    setPage(1);
-                  }}
-                  className={[
-                    "flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11.5px] font-semibold transition",
-                    active && option === "all" ? "border-transparent text-white" : "",
-                    !active ? "bg-white" : "",
-                  ].join(" ")}
-                  style={
-                    active
-                      ? option === "all"
-                        ? { background: NL.brandPrimaryDeep, borderColor: NL.brandPrimaryDeep }
-                        : { background: sev?.color, borderColor: sev?.color, color: "#fff" }
-                      : { borderColor: NL.borderCard, color: NL.textSecondary }
-                  }
-                >
-                  {option !== "all" ? (
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ background: active ? "#fff" : sev?.dot }}
-                    />
-                  ) : null}
-                  {option === "all" ? "All" : SEV_CONFIG[option].label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
+        <ActivityFilters
+          search={search}
+          onSearch={(value) => {
+            setSearch(value);
+            setPage(1);
+          }}
+          preset={rangePreset}
+          onPreset={(next) => {
+            setRangePreset(next);
+            setPage(1);
+          }}
+          customFrom={customFrom}
+          customTo={customTo}
+          onCustomFrom={(value) => {
+            setCustomFrom(value);
+            setPage(1);
+          }}
+          onCustomTo={(value) => {
+            setCustomTo(value);
+            setPage(1);
+          }}
+          rangeLabel={range.label}
+          rangeInvalid={range.invalid}
+          group={activityGroup}
+          onGroup={(next) => {
+            setActivityGroup(next);
+            setPage(1);
+          }}
+          communityId={communityId}
+          communities={communities}
+          onCommunity={(value) => {
+            setCommunityId(value);
+            setPage(1);
+          }}
+          role={role}
+          onRole={(value) => {
+            setRole(value);
+            setPage(1);
+          }}
+          severity={severity}
+          onSeverity={(value) => {
+            setSeverity(value);
+            setPage(1);
+          }}
+          moduleFilter={moduleFilter}
+          actionFilter={actionFilter}
+          statusFilter={statusFilter}
+          ipFilter={ipFilter}
+          onModule={(value) => {
+            setModuleFilter(value);
+            setPage(1);
+          }}
+          onAction={(value) => {
+            setActionFilter(value);
+            setPage(1);
+          }}
+          onStatus={(value) => {
+            setStatusFilter(value);
+            setPage(1);
+          }}
+          onIp={(value) => {
+            setIpFilter(value);
+            setPage(1);
+          }}
+          activeCount={activeFilterCount}
+          onClear={() => {
+            setSearch("");
+            setRangePreset("all");
+            setCustomFrom("");
+            setCustomTo("");
+            setActivityGroup("all");
+            setCommunityId("");
+            setRole("");
+            setSeverity("all");
+            setModuleFilter("");
+            setActionFilter("");
+            setStatusFilter("");
+            setIpFilter("");
+            setPage(1);
+          }}
+        />
 
         <div className="relative min-h-[12rem]" aria-busy={listBusy || isSearchPending || undefined}>
           {listBusy ? <TableLoadingOverlay /> : isSearchPending ? <TableProgressBar /> : null}
@@ -427,15 +393,6 @@ function IcoServer() {
     <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
       <rect x="1.5" y="3" width="13" height="4" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
       <rect x="1.5" y="9" width="13" height="4" rx="1.5" stroke="currentColor" strokeWidth="1.3" />
-    </svg>
-  );
-}
-
-function IcoSearch() {
-  return (
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <circle cx="7" cy="7" r="4.5" stroke="currentColor" strokeWidth="1.5" />
-      <path d="M10.5 10.5l3 3" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
     </svg>
   );
 }

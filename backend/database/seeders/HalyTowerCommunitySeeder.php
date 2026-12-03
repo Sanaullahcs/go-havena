@@ -84,6 +84,7 @@ class HalyTowerCommunitySeeder extends Seeder
             $content->setCommand($this->command);
         }
         $content->run();
+        $this->spreadRecentJoins((int) $community->id);
 
         $this->command?->info('');
         $this->command?->info('Haly Tower ready (OTP '.self::DEMO_OTP.'):');
@@ -672,5 +673,59 @@ class HalyTowerCommunitySeeder extends Seeder
             ->where('user_id', $user->id)
             ->where('community_id', $community->id)
             ->update(['created_at' => $createdAt, 'updated_at' => $createdAt]);
+    }
+
+    /**
+     * The growth chart only counts member joins from the last six months.
+     * Place the resident memberships across that window.
+     */
+    public function spreadRecentJoins(?int $communityId = null): void
+    {
+        $communityId = $communityId ?: self::seededCommunityId();
+        if (! $communityId) {
+            return;
+        }
+
+        $byMonth = [
+            5 => ['ayesha.haly@havena.app', 'usman.haly@havena.app', 'hina.haly@havena.app'],
+            4 => ['bilal.haly@havena.app', 'nadia.haly@havena.app'],
+            3 => ['maryam.haly@havena.app', 'kamran.haly@havena.app', 'saba.haly@havena.app'],
+            2 => ['ahmed.haly@havena.app', 'rabia.haly@havena.app'],
+            1 => ['farah.haly@havena.app', 'zeeshan.haly@havena.app', 'tariq.haly@havena.app'],
+            0 => [self::RESIDENT_EMAIL, 'junaid.haly@havena.app'],
+        ];
+
+        $updated = 0;
+        foreach ($byMonth as $monthsAgo => $emails) {
+            $start = now()->subMonths($monthsAgo)->startOfMonth();
+            $end = $monthsAgo === 0
+                ? now()->copy()->subHours(6)
+                : $start->copy()->endOfMonth()->startOfDay();
+            if ($end->lessThan($start)) {
+                $end = $start->copy()->addHours(12);
+            }
+            $span = max(1, (int) $start->diffInSeconds($end, true));
+            $count = count($emails);
+
+            foreach ($emails as $index => $email) {
+                $at = $start->copy()->addSeconds((int) ($span * ($index + 1) / ($count + 1)));
+                if ($at->greaterThan(now())) {
+                    $at = now()->copy()->subHours(8 + $index);
+                }
+
+                $userId = User::query()->where('email', $email)->value('id');
+                if (! $userId) {
+                    continue;
+                }
+
+                $updated += DB::table('community_memberships')
+                    ->where('community_id', $communityId)
+                    ->where('user_id', $userId)
+                    ->where('role', 'member')
+                    ->update(['created_at' => $at, 'updated_at' => $at]);
+            }
+        }
+
+        $this->command?->info('  Member growth: '.$updated.' joins across the last 6 months');
     }
 }

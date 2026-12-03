@@ -61,14 +61,23 @@ import {
   type PendingVerb,
 } from "@/lib/admin/dashboard-confirmations";
 import { NL } from "@/lib/design-tokens";
+import { formatLogTime, parseActivityTimestamp } from "@/lib/api/activity-logs";
 import { formatPhonesInText } from "@/lib/phone/format";
 
-function relTime(ts: string) {
-  const diff = Date.now() - new Date(ts).getTime();
-  if (diff < 60000) return "just now";
-  if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
-  if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
-  return `${Math.floor(diff / 86400000)}d ago`;
+function activityWhen(ts: string) {
+  const exact = formatLogTime(ts);
+  const date = parseActivityTimestamp(ts);
+  if (!date) return exact;
+  const diff = Date.now() - date.getTime();
+  if (!Number.isFinite(diff) || diff < 60_000) return `${exact} · just now`;
+  if (diff < 3_600_000) return `${exact} · ${Math.floor(diff / 60_000)} min ago`;
+  if (diff < 86_400_000) {
+    const hours = Math.floor(diff / 3_600_000);
+    return `${exact} · ${hours} hour${hours === 1 ? "" : "s"} ago`;
+  }
+  const days = Math.floor(diff / 86_400_000);
+  if (days < 30) return `${exact} · ${days} day${days === 1 ? "" : "s"} ago`;
+  return exact;
 }
 
 function formatGeneratedAt(value?: string) {
@@ -451,7 +460,7 @@ export default function AdminOverviewPage() {
                   description={formatPhonesInText(log.description) || log.description}
                   action={log.action}
                   severity={log.severity}
-                  relTime={relTime(log.created_at)}
+                  relTime={activityWhen(log.created_at)}
                 />
               ))}
             </div>
