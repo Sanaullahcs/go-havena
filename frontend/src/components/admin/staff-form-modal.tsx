@@ -18,10 +18,10 @@ import {
   type StaffResidentOption,
 } from "@/lib/api/staff";
 import { toastError, toastSuccess } from "@/lib/alert";
-import { formatPhoneDisplay, getPhoneValidationError, phoneFieldFromE164, type PhoneFieldState } from "@/lib/phone/format";
+import { getPhoneValidationError, phoneFieldFromE164, type PhoneFieldState } from "@/lib/phone/format";
 
 type Source = "resident" | "new";
-type StaffField = "resident" | "name" | "email" | "phone" | "specializations";
+type StaffField = "resident" | "name" | "email" | "phone" | "specializations" | "custom_specialization";
 
 function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
@@ -48,6 +48,7 @@ function validateStaffForm(input: {
   email: string;
   phone: PhoneFieldState;
   specializations: string[];
+  customSpecialization: string;
 }): FieldErrors {
   const errors: FieldErrors = {};
   if (!input.editing && input.source === "resident" && !input.residentId) {
@@ -69,6 +70,9 @@ function validateStaffForm(input: {
   if (input.specializations.length === 0) {
     errors.specializations = "Choose at least one specialization.";
   }
+  if (input.specializations.includes("other") && !input.customSpecialization.trim()) {
+    errors.custom_specialization = "Enter a custom specialization.";
+  }
   return errors;
 }
 
@@ -83,6 +87,26 @@ export function StaffFormModal({
   onClose: () => void;
   onSaved: () => void;
 }) {
+  if (!open) return null;
+  return (
+    <StaffFormModalBody
+      key={member ? `edit-${member.id}` : "create"}
+      member={member}
+      onClose={onClose}
+      onSaved={onSaved}
+    />
+  );
+}
+
+function StaffFormModalBody({
+  member,
+  onClose,
+  onSaved,
+}: {
+  member: StaffMember | null;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
   const editing = Boolean(member);
   const [source, setSource] = useState<Source>("resident");
   const [residents, setResidents] = useState<StaffResidentOption[]>([]);
@@ -93,21 +117,23 @@ export function StaffFormModal({
   const [selectedResident, setSelectedResident] = useState<StaffResidentOption | null>(null);
   const residentRequest = useRef(0);
   const [residentId, setResidentId] = useState("");
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phone, setPhone] = useState<PhoneFieldState>(() => phoneFieldFromE164(""));
-  const [phoneSeed, setPhoneSeed] = useState("");
+  const [name, setName] = useState(member?.name ?? "");
+  const [email, setEmail] = useState(member?.email ?? "");
+  const [phone, setPhone] = useState<PhoneFieldState>(() => phoneFieldFromE164(member?.phone ?? ""));
+  const [phoneSeed, setPhoneSeed] = useState(member?.phone ?? "");
   const [phoneResetKey, setPhoneResetKey] = useState(0);
-  const [staffType, setStaffType] = useState<"internal" | "external">("external");
-  const [specializations, setSpecializations] = useState<string[]>([]);
+  const [staffType, setStaffType] = useState<"internal" | "external">(member?.staff_type ?? "external");
+  const [specializations, setSpecializations] = useState<string[]>(() => member?.specializations ?? []);
+  const [customSpecialization, setCustomSpecialization] = useState(() => member?.custom_specialization ?? "");
   const [errors, setErrors] = useState<FieldErrors>({});
   const [touched, setTouched] = useState<Partial<Record<StaffField, boolean>>>({});
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [busy, setBusy] = useState(false);
+  const showCustomSpecialization = specializations.includes("other");
 
   const liveErrors = useMemo(
-    () => validateStaffForm({ editing, source, residentId, name, email, phone, specializations }),
-    [editing, source, residentId, name, email, phone, specializations],
+    () => validateStaffForm({ editing, source, residentId, name, email, phone, specializations, customSpecialization }),
+    [editing, source, residentId, name, email, phone, specializations, customSpecialization],
   );
   const canSubmit = !hasFieldErrors(liveErrors);
 
@@ -136,36 +162,12 @@ export function StaffFormModal({
   }, []);
 
   useEffect(() => {
-    if (!open) return;
-    setSource("resident");
-    setResidentId("");
-    setSelectedResident(null);
-    setResidentQuery("");
-    setResidents([]);
-    setResidentPage(1);
-    setResidentLastPage(1);
-    setName(member?.name ?? "");
-    setEmail(member?.email ?? "");
-    setPhone(phoneFieldFromE164(member?.phone ?? ""));
-    setPhoneSeed(member?.phone ?? "");
-    setPhoneResetKey((key) => key + 1);
-    setStaffType(member?.staff_type ?? "external");
-    setSpecializations(member?.specializations ?? []);
-    setErrors({});
-    setTouched({});
-    setSubmitAttempted(false);
-    setBusy(false);
-  }, [open, member]);
-
-  useEffect(() => {
-    if (!open || editing || source !== "resident") return;
+    if (editing || source !== "resident") return;
     const handle = window.setTimeout(() => {
       void loadResidents(residentQuery, 1, false);
     }, 250);
     return () => window.clearTimeout(handle);
-  }, [open, editing, source, residentQuery, loadResidents]);
-
-  if (!open) return null;
+  }, [editing, source, residentQuery, loadResidents]);
 
   const showError = (field: StaffField) => Boolean((submitAttempted || touched[field]) && errors[field]);
   const visibleNameError = name.trim()
@@ -212,10 +214,11 @@ export function StaffFormModal({
 
   const save = async () => {
     setSubmitAttempted(true);
-    const nextErrors = validateStaffForm({ editing, source, residentId, name, email, phone, specializations });
+    const nextErrors = validateStaffForm({ editing, source, residentId, name, email, phone, specializations, customSpecialization });
     setErrors(nextErrors);
     if (hasFieldErrors(nextErrors)) return;
     setBusy(true);
+    const customValue = showCustomSpecialization ? customSpecialization.trim() : null;
     try {
       if (member) {
         await updateStaff(member.id, {
@@ -223,6 +226,7 @@ export function StaffFormModal({
           phone: phone.e164,
           staff_type: staffType,
           specializations,
+          custom_specialization: customValue,
         });
         toastSuccess("Staff member updated");
       } else {
@@ -233,6 +237,7 @@ export function StaffFormModal({
           ...(source === "resident" ? { user_id: Number(residentId) } : {}),
           staff_type: staffType,
           specializations,
+          custom_specialization: customValue,
         });
         if (created.member.delivery_error) toastError(created.message);
         else toastSuccess(created.message || "Staff member added. An invitation email was sent.");
@@ -248,9 +253,18 @@ export function StaffFormModal({
           ...(fieldErrors.email ? { email: fieldErrors.email } : {}),
           ...(fieldErrors.phone ? { phone: fieldErrors.phone } : {}),
           ...(fieldErrors.specializations ? { specializations: fieldErrors.specializations } : {}),
+          ...(fieldErrors.custom_specialization ? { custom_specialization: fieldErrors.custom_specialization } : {}),
           ...(fieldErrors.user_id ? { resident: fieldErrors.user_id } : {}),
         }));
-        setTouched((prev) => ({ ...prev, name: true, email: true, phone: true, resident: true, specializations: true }));
+        setTouched((prev) => ({
+          ...prev,
+          name: true,
+          email: true,
+          phone: true,
+          resident: true,
+          specializations: true,
+          custom_specialization: true,
+        }));
       }
       toastError(apiError(err));
     } finally {
@@ -346,9 +360,9 @@ export function StaffFormModal({
               <div className="min-w-0">
                 <p className="truncate text-sm font-semibold text-[#0A2A43]">{selectedResident.name}</p>
                 <p className="truncate text-xs text-slate-500">
-                  {selectedResident.email}
-                  {selectedResident.unit ? ` · Unit ${selectedResident.unit}` : ""}
-                  {selectedResident.phone ? ` · ${formatPhoneDisplay(selectedResident.phone)}` : ""}
+                  {[selectedResident.email, selectedResident.unit ? `Unit ${selectedResident.unit}` : ""]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </p>
               </div>
             </div>
@@ -423,7 +437,16 @@ export function StaffFormModal({
                 }}
                 onBlur={() => {
                   touch("phone");
-                  const next = validateStaffForm({ editing, source, residentId, name, email, phone, specializations });
+                  const next = validateStaffForm({
+                    editing,
+                    source,
+                    residentId,
+                    name,
+                    email,
+                    phone,
+                    specializations,
+                    customSpecialization,
+                  });
                   setErrors((prev) => ({ ...prev, phone: next.phone }));
                 }}
               />
@@ -450,12 +473,44 @@ export function StaffFormModal({
                   invalid={Boolean(showError("specializations"))}
                   onChange={(next) => {
                     clearError("specializations");
+                    clearError("custom_specialization");
                     setSpecializations(next);
+                    if (!next.includes("other")) {
+                      setCustomSpecialization("");
+                    }
                   }}
                 />
               </div>
             </Field>
           </div>
+
+          {showCustomSpecialization ? (
+            <Field
+              label="Custom Specialization"
+              required
+              error={showError("custom_specialization") ? errors.custom_specialization : undefined}
+            >
+              <ClearableInput
+                value={customSpecialization}
+                onChange={(event) => {
+                  clearError("custom_specialization");
+                  setCustomSpecialization(event.target.value);
+                }}
+                onBlur={() => {
+                  touch("custom_specialization");
+                  const message = customSpecialization.trim() ? undefined : "Enter a custom specialization.";
+                  setErrors((prev) => {
+                    const next = { ...prev };
+                    if (message) next.custom_specialization = message;
+                    else delete next.custom_specialization;
+                    return next;
+                  });
+                }}
+                placeholder="Enter specialization"
+                className={inputClass(showError("custom_specialization") ? errors.custom_specialization : undefined, "nl-input min-h-11 w-full")}
+              />
+            </Field>
+          ) : null}
 
           {!editing ? (
             <div className="flex gap-2.5 rounded-xl border border-[#D7E4F2] bg-[#F7FBFC] px-3.5 py-3">
@@ -655,8 +710,9 @@ function StaffSkillSelect({
   const listRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ y: number; scroll: number } | null>(null);
   const [thumb, setThumb] = useState<{ top: number; height: number } | null>(null);
-  const PANEL_MAX = 280;
-  const LIST_MAX = 220;
+  const [listMaxHeight, setListMaxHeight] = useState(260);
+  const PANEL_MAX = 320;
+  const LIST_MAX = 260;
   const { style } = useAnchoredPopover(open, anchorRef, {
     popoverRef: panelRef,
     align: "left",
@@ -669,7 +725,11 @@ function StaffSkillSelect({
   const selected = STAFF_SKILLS.filter(([key]) => value.includes(key)).map(([, label]) => label);
   const options = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return STAFF_SKILLS.filter(([, label]) => !needle || label.toLowerCase().includes(needle));
+    const filtered = STAFF_SKILLS.filter(([, label]) => !needle || label.toLowerCase().includes(needle));
+    // Keep "Other" at the end of the default (and filtered) list.
+    const other = filtered.filter(([key]) => key === "other");
+    const rest = filtered.filter(([key]) => key !== "other");
+    return [...rest, ...other];
   }, [query]);
   const syncThumb = useCallback(() => {
     const list = listRef.current;
@@ -685,12 +745,20 @@ function StaffSkillSelect({
   }, []);
 
   useLayoutEffect(() => {
-    if (!open) {
-      setThumb(null);
-      return;
-    }
+    if (!open) return;
+    const searchHeight = searchRef.current?.offsetHeight ?? 52;
+    const panelCap =
+      typeof style.maxHeight === "number"
+        ? style.maxHeight
+        : typeof style.maxHeight === "string"
+          ? Number.parseFloat(style.maxHeight)
+          : PANEL_MAX;
+    const available = (Number.isFinite(panelCap) ? panelCap : PANEL_MAX) - searchHeight;
+    // Cap the list to the visible panel so the last option ("Other") stays reachable by scroll.
+    setListMaxHeight(Math.max(120, Math.min(LIST_MAX, available)));
     syncThumb();
-  }, [open, options.length, syncThumb]);
+  }, [open, options.length, style.maxHeight, syncThumb]);
+  const visibleThumb = open ? thumb : null;
 
   useEffect(() => {
     const list = listRef.current;
@@ -767,13 +835,13 @@ function StaffSkillSelect({
               />
             </div>
           </div>
-          <div className="relative min-h-0">
+          <div className="relative min-h-0 flex-1 overflow-hidden">
             <div
               id="staff-skill-options"
               ref={listRef}
               onScroll={syncThumb}
               className="nl-menu-scroll overscroll-contain p-1.5 pr-3"
-              style={{ maxHeight: LIST_MAX, overflowX: "hidden", overflowY: "auto", overscrollBehavior: "contain" }}
+              style={{ maxHeight: listMaxHeight, overflowX: "hidden", overflowY: "auto", overscrollBehavior: "contain" }}
             >
               {options.length === 0 ? <p className="px-2.5 py-3 text-[13px] text-slate-500">No matching specializations.</p> : null}
               {options.map(([key, label]) => {
@@ -793,14 +861,14 @@ function StaffSkillSelect({
                 );
               })}
             </div>
-            {thumb ? (
+            {visibleThumb ? (
               <div className="pointer-events-none absolute inset-y-0 right-0.5 w-1.5">
                 <div
                   role="scrollbar"
                   aria-orientation="vertical"
                   aria-controls="staff-skill-options"
                   className="pointer-events-auto absolute inset-x-0 cursor-grab rounded-full bg-[#94a3b8] active:cursor-grabbing"
-                  style={{ top: thumb.top, height: thumb.height }}
+                  style={{ top: visibleThumb.top, height: visibleThumb.height }}
                   onPointerDown={(event) => {
                     const list = listRef.current;
                     if (!list) return;

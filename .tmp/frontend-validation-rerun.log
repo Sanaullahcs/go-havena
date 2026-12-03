@@ -1,0 +1,25 @@
+npm warn Unknown env config "devdir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> havena-frontend@0.1.0 test:validation
+> tsx scripts/test-form-validation.ts
+
+node:net:1987
+      const error = new UVExceptionWithHostPort(rval, 'listen', address, port);
+                    ^
+
+Error: listen EPERM: operation not permitted /var/folders/lm/m816l2qn56d2_8mzkqj8q__m0000gr/T/tsx-504/51777.pipe
+    at Server.setupListenHandle [as _listen2] (node:net:1987:21)
+    at listenInCluster (node:net:2066:12)
+    at Server.listen (node:net:2188:5)
+    at file:///Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/tsx/dist/cli.mjs:53:31537
+    at new Promise (<anonymous>)
+    at createIpcServer (file:///Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/tsx/dist/cli.mjs:53:31515)
+    at async file:///Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/tsx/dist/cli.mjs:55:459 {
+  code: 'EPERM',
+  errno: -1,
+  syscall: 'listen',
+  address: '/var/folders/lm/m816l2qn56d2_8mzkqj8q__m0000gr/T/tsx-504/51777.pipe',
+  port: -1
+}
+
+Node.js v24.18.0
