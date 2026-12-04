@@ -49,6 +49,8 @@ import {
 import {
   isMeaningfulListingTitle,
   validateListingForm,
+  validateListingTitle,
+  LIMITS as LISTING_LIMITS,
 } from "../src/lib/admin/listing-form-validation";
 import {
   clearRegisterOtpChallenge,
@@ -1742,6 +1744,10 @@ console.log("\nListing title validation");
     { photoCount: 0 },
   );
   assert(tooShort.title === minLengthMessage, "short title uses min-length message");
+  assert(validateListingTitle("ab") === minLengthMessage, "validateListingTitle short title");
+  assert(validateListingTitle("Bag") == null, "validateListingTitle allows 3-char title");
+  assert(LISTING_LIMITS.listingTitle === 200, "listing title max is 200");
+  assert(LISTING_LIMITS.listingTitleMin === 3, "listing title min is 3");
 
   const paddedShort = validateListingForm(
     {

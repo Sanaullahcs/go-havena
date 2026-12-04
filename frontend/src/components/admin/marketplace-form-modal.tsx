@@ -332,9 +332,12 @@ export default function MarketplaceFormModal({
               </label>
               <ClearableInput
                 value={form.title}
-                onChange={(e) =>
-                  set("title", applyCharacterLimit(form.title, e.target.value, LIMITS.listingTitle))
-                }
+                onChange={(e) => {
+                  const next = applyCharacterLimit(form.title, e.target.value, LIMITS.listingTitle);
+                  set("title", next);
+                  // Show min-length / meaningful-title errors while typing (not only on blur).
+                  if (String(next).length > 0) touch("title");
+                }}
                 onBlur={() => touch("title")}
                 className={inputClass(showError("title", liveErrors), "nl-input")}
                 placeholder="e.g. Vintage Dining Table"

@@ -77,26 +77,36 @@ export type ListingFormLike = {
   location: string;
 };
 
+/** Shared listing-title rules for admin + resident portal create flows. */
+export function validateListingTitle(title: string): string | null {
+  const titleRaw = String(title ?? "");
+  const titleTrimmed = titleRaw.trim();
+  if (!titleTrimmed) {
+    return "Title is required.";
+  }
+  if (titleTrimmed.length < LIMITS.listingTitleMin) {
+    return TITLE_MIN_LENGTH_MESSAGE;
+  }
+  if (
+    titleRaw.length > LIMITS.listingTitle
+    || titleTrimmed.length > LIMITS.listingTitle
+  ) {
+    return `Title must be ${LIMITS.listingTitle} characters or less.`;
+  }
+  if (!isMeaningfulListingTitle(title)) {
+    return TITLE_MEANINGFUL_MESSAGE;
+  }
+  return null;
+}
+
 export function validateListingForm(
   form: ListingFormLike,
   opts: { photoCount: number },
 ): FieldErrors {
   const errors: FieldErrors = {};
 
-  const titleRaw = String(form.title ?? "");
-  const titleTrimmed = titleRaw.trim();
-  if (!titleTrimmed) {
-    errors.title = "Title is required.";
-  } else if (titleTrimmed.length < LIMITS.listingTitleMin) {
-    errors.title = TITLE_MIN_LENGTH_MESSAGE;
-  } else if (
-    titleRaw.length > LIMITS.listingTitle
-    || titleTrimmed.length > LIMITS.listingTitle
-  ) {
-    errors.title = `Title must be ${LIMITS.listingTitle} characters or less.`;
-  } else if (!isMeaningfulListingTitle(form.title)) {
-    errors.title = TITLE_MEANINGFUL_MESSAGE;
-  }
+  const titleErr = validateListingTitle(form.title);
+  if (titleErr) errors.title = titleErr;
 
   const descErr = requiredText(form.description, "Description");
   if (descErr) errors.description = descErr;

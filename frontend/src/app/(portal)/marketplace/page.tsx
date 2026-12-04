@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import { confirmAction, toastSuccess, toastInfo, toastError } from "@/lib/alert";
 import { fetchListings, createListing, toggleSaveListing, type Listing } from "@/lib/api/listings";
 import { fetchDeals, type Deal } from "@/lib/api/deals";
 import { apiError } from "@/lib/api/client";
 import { formatCommunityMoney } from "@/lib/money";
 import { PageLoader } from "@/components/shared/page-states";
+import { LIMITS, validateListingTitle } from "@/lib/admin/listing-form-validation";
+import { applyCharacterLimit } from "@/lib/admin/community-admin-field-limits";
+import { inputClass } from "@/lib/admin/form-validation-utils";
 
 type Category = "all" | "deal" | "sale" | "service" | "wanted";
 
@@ -61,6 +64,16 @@ export default function ResidentMarketplacePage() {
   const [modal, setModal]       = useState(false);
   const [form, setForm]         = useState({ title: "", price: "", category: "", type: "sale", description: "" });
   const [submitting, setSubmitting] = useState(false);
+  const [titleTouched, setTitleTouched] = useState(false);
+
+  const titleError = useMemo(() => validateListingTitle(form.title), [form.title]);
+  const showTitleError = titleTouched && form.title.length > 0 ? titleError : null;
+  const canPostListing = Boolean(
+    form.title.trim()
+    && form.price.trim()
+    && form.category.trim()
+    && !titleError
+  );
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -143,7 +156,13 @@ export default function ResidentMarketplacePage() {
           <h2 className="mt-0.5 text-xl font-bold text-slate-900">Marketplace</h2>
           <p className="mt-0.5 text-sm text-slate-500">Local deals, resident listings, and community services.</p>
         </div>
-        <button onClick={() => setModal(true)} className="nl-btn-primary">
+        <button
+          onClick={() => {
+            setTitleTouched(false);
+            setModal(true);
+          }}
+          className="nl-btn-primary"
+        >
           <IcoPlus /> Post a Listing
         </button>
       </div>
@@ -291,7 +310,21 @@ export default function ResidentMarketplacePage() {
               </div>
               <div>
                 <label className="nl-label">Title</label>
-                <input value={form.title} onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))} className="nl-input mt-1.5" placeholder="e.g. Sofa for sale" />
+                <input
+                  value={form.title}
+                  onChange={(e) => {
+                    const next = applyCharacterLimit(form.title, e.target.value, LIMITS.listingTitle);
+                    setForm((f) => ({ ...f, title: next }));
+                    if (String(next).length > 0) setTitleTouched(true);
+                  }}
+                  onBlur={() => setTitleTouched(true)}
+                  className={inputClass(showTitleError || undefined, "nl-input mt-1.5")}
+                  placeholder="e.g. Sofa for sale"
+                  maxLength={LIMITS.listingTitle}
+                />
+                {showTitleError ? (
+                  <p className="mt-1 text-xs text-red-600">{showTitleError}</p>
+                ) : null}
               </div>
               <div>
                 <label className="nl-label">Price (USD)</label>
@@ -308,8 +341,14 @@ export default function ResidentMarketplacePage() {
             </div>
             <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-4">
               <button onClick={() => setModal(false)} className="nl-btn-secondary">Cancel</button>
-              <button disabled={submitting} onClick={async () => {
-                if (!form.title || !form.price || !form.category) { toastInfo("Please fill in title, price, and category."); return; }
+              <button
+                disabled={submitting || !canPostListing}
+                onClick={async () => {
+                setTitleTouched(true);
+                if (!canPostListing) {
+                  toastInfo(titleError || "Please fill in title, price, and category.");
+                  return;
+                }
                 const r = await confirmAction({ title: "Post this listing?", text: "It will be visible to all residents immediately.", confirmText: "Post Listing", color: "green" });
                 if (r.isConfirmed) {
                   setSubmitting(true);
@@ -322,12 +361,13 @@ export default function ResidentMarketplacePage() {
                     const listingType = form.type === "sale" ? "for_sale" : form.type;
                     await createListing({
                       type: listingType,
-                      title: form.title,
+                      title: form.title.trim(),
                       price: priceNum,
                       category: form.category.trim(),
                       description: form.description,
                     });
                     setModal(false);
+                    setTitleTouched(false);
                     setForm({ title: "", price: "", category: "", type: "sale", description: "" });
                     toastSuccess("Listing posted to the marketplace!");
                     load();
