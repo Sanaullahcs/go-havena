@@ -50,7 +50,7 @@ export default function BlockedUsersScreen() {
       ) : (
         users.map((user) => (
           <View key={String(user.id)} style={styles.row}>
-            <UserAvatar source={user.avatar_url} name={user.name} size={sw(40)} />
+            <UserAvatar source={user.avatar_url} userId={user.id} name={user.name} size={sw(40)} />
             <Text style={styles.name} numberOfLines={1}>
               {user.name}
             </Text>

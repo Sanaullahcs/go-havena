@@ -221,6 +221,7 @@ export default function JoinCommunityUnitsScreen() {
             unit_number: number,
             is_new_unit: !existingNormalized.has(normalized),
             residence_type: entry.residence_type,
+            occupancy: entry.occupancy || undefined,
             utility_bill_url: utilityUrl,
           });
         }
@@ -338,6 +339,7 @@ export default function JoinCommunityUnitsScreen() {
               id: unit.id,
               unit_number: unit.unit_number,
               resident_count: unit.resident_count ?? 0,
+              has_homeowner: Boolean(unit.has_homeowner),
             }));
           }}
           createUnit={async (num) => ({

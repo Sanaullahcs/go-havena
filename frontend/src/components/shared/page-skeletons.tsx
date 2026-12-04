@@ -190,6 +190,100 @@ export function CardsPageSkeleton({ cards = 6 }: { cards?: number }) {
   );
 }
 
+export function ProfilePageSkeleton() {
+  return (
+    <div className="animate-fade-in-up w-full space-y-4" aria-busy aria-label="Loading profile">
+      <div className="space-y-2">
+        <ShimmerBlock className="h-6 w-32" />
+        <ShimmerBlock className="h-3 w-72 max-w-full" />
+      </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white px-5 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <ShimmerBlock className="h-16 w-16 rounded-2xl" />
+            <div className="space-y-2">
+              <ShimmerBlock className="h-4 w-36" />
+              <ShimmerBlock className="h-3 w-48" />
+            </div>
+          </div>
+          <ShimmerBlock className="h-9 w-28 rounded-xl" />
+        </div>
+        <div className="mt-5 grid grid-cols-3 border-t border-slate-100 pt-4">
+          {Array.from({ length: 3 }).map((_, index) => (
+            <div key={index} className="flex flex-col items-center gap-2">
+              <ShimmerBlock className="h-5 w-10" />
+              <ShimmerBlock className="h-2.5 w-16" />
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <div className="grid items-start gap-4 lg:grid-cols-5">
+        <div className="space-y-4 lg:col-span-3">
+          <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
+            <ShimmerBlock className="h-4 w-40" />
+            <ShimmerBlock className="mt-2 h-3 w-44" />
+            <div className="mt-4 divide-y divide-slate-100">
+              {Array.from({ length: 5 }).map((_, index) => (
+                <div key={index} className="flex items-center gap-3 py-3 first:pt-1 last:pb-1">
+                  <ShimmerBlock className="h-8 w-8 rounded-xl" />
+                  <div className="space-y-1.5">
+                    <ShimmerBlock className="h-2.5 w-14" />
+                    <ShimmerBlock className="h-3.5 w-40" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4">
+            <div className="space-y-2">
+              <ShimmerBlock className="h-4 w-20" />
+              <ShimmerBlock className="h-3 w-52 max-w-full" />
+            </div>
+            <ShimmerBlock className="h-9 w-24 rounded-xl" />
+          </section>
+        </div>
+
+        <div className="space-y-4 lg:col-span-2">
+          <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
+            <ShimmerBlock className="h-4 w-28" />
+            <ShimmerBlock className="mt-2 h-3 w-48" />
+            <div className="mt-4 space-y-3">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <div key={index} className="flex items-center gap-3">
+                  <ShimmerBlock className="h-8 w-8 rounded-lg" />
+                  <div className="space-y-1.5">
+                    <ShimmerBlock className="h-3 w-28" />
+                    <ShimmerBlock className="h-2.5 w-40" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          </section>
+          <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
+            <div className="flex items-center gap-2">
+              <ShimmerBlock className="h-8 w-8 rounded-lg" />
+              <ShimmerBlock className="h-4 w-28" />
+            </div>
+            <div className="mt-4 space-y-4">
+              {Array.from({ length: 4 }).map((_, index) => (
+                <div key={index} className="flex items-center justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <ShimmerBlock className="h-3 w-32" />
+                    <ShimmerBlock className="h-2.5 w-44" />
+                  </div>
+                  <ShimmerBlock className="h-6 w-11 rounded-full" />
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function FormPageSkeleton() {
   return (
     <div className="animate-fade-in-up mx-auto w-full max-w-xl space-y-4" aria-busy aria-label="Loading">
@@ -211,7 +305,8 @@ export type PageSkeletonVariant =
   | "table"
   | "billing"
   | "cards"
-  | "form";
+  | "form"
+  | "profile";
 
 export function PageSkeleton({ variant = "table" }: { variant?: PageSkeletonVariant }) {
   switch (variant) {
@@ -225,6 +320,8 @@ export function PageSkeleton({ variant = "table" }: { variant?: PageSkeletonVari
       return <CardsPageSkeleton />;
     case "form":
       return <FormPageSkeleton />;
+    case "profile":
+      return <ProfilePageSkeleton />;
     default:
       return <TablePageSkeleton />;
   }

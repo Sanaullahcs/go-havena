@@ -84,6 +84,7 @@ export default function FeedPostCard({
           <Pressable style={styles.userRow} onPress={onProfile} hitSlop={6}>
             <UserAvatar
               source={post.user?.avatar}
+              userId={post.user?.id ?? post.user_id}
               name={authorName}
               size={sw(isEngagement ? 40 : 36)}
               style={styles.avatar}

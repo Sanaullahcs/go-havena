@@ -13,7 +13,6 @@ import {
   fieldInputClass,
   hasFieldErrors,
   validateEmailField,
-  validateRequiredName,
 } from "@/lib/admin/form-validation-utils";
 
 export type CommunityAssignmentMode = "" | "existing" | "new";
@@ -34,7 +33,8 @@ export type ProvisionAdminForm = {
 };
 
 export type ProvisionResidentForm = {
-  name: string;
+  firstName: string;
+  lastName: string;
   email: string;
   phone: string;
   region_id: number | "";
@@ -142,10 +142,9 @@ export function validateResidentForm(
   form: ProvisionResidentForm,
   phone: PhoneFieldState,
 ): ProvisionFieldErrors {
-  const errors: ProvisionFieldErrors = {};
-
-  const nameError = validateRequiredName(form.name, "Full name");
-  if (nameError) errors.name = nameError;
+  const errors: ProvisionFieldErrors = {
+    ...validateCommunityAdminNameParts(form.firstName, form.lastName),
+  };
 
   const emailError = validateEmailField(form.email);
   if (emailError) errors.email = emailError;

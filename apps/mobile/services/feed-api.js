@@ -252,6 +252,8 @@ export function areFeedPostsUnchanged(prev, next) {
     return (
       post.id === other.id
       && post.image_url === other.image_url
+      && post.user?.avatar === other.user?.avatar
+      && post.user?.name === other.user?.name
       && post.content === other.content
       && post.likes_count === other.likes_count
       && post.comments_count === other.comments_count

@@ -45,6 +45,9 @@ const RESIDENT_PATH_PREFIXES = [
   "/payments",
   "/profile",
   "/support",
+  "/landlord",
+  "/units",
+  "/notifications",
 ];
 
 function pathStartsWith(pathname: string, prefix: string): boolean {
@@ -342,6 +345,18 @@ export function updateUser(partial: Partial<WebUser>, options?: { silent?: boole
 export function getUser(): WebUser | null {
   if (typeof window === "undefined") return null;
   const raw = localStorage.getItem(SESSION_KEYS[resolveSessionPortal()].user);
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as WebUser;
+  } catch {
+    return null;
+  }
+}
+
+/** Read a stored portal user without switching the active tab lock. */
+export function peekPortalUser(portal: SessionPortal): WebUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = localStorage.getItem(SESSION_KEYS[portal].user);
   if (!raw) return null;
   try {
     return JSON.parse(raw) as WebUser;

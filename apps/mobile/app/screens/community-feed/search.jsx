@@ -233,6 +233,7 @@ export default function FeedSearchScreen() {
                   >
                     <UserAvatar
                       source={post.user?.avatar}
+                      userId={post.user?.id ?? post.user_id}
                       name={authorName}
                       size={sw(36)}
                     />

@@ -134,6 +134,7 @@ export default function ResidentProfileScreen() {
               <View style={[styles.avatarRing, { borderRadius: (avatarSize + sw(8)) / 2 }]}>
                 <UserAvatar
                   source={neighbor.avatarUrl}
+                  userId={neighbor.id ?? neighbor.user_id}
                   name={neighbor.displayName}
                   size={avatarSize}
                 />

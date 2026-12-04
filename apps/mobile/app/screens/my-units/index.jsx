@@ -27,15 +27,87 @@ import {
 } from "../../../services/property-services-api";
 import { uploadUtilityBill } from "../../../services/profile-api";
 import { getCommunityId } from "../../../services/auth-session";
+import { updateLandlordOccupancy } from "../../../services/landlord-api";
+import {
+  canMoveOutOfHome,
+  hasPendingOwnershipWhileLiving,
+  isWhereILive,
+  residenceRole,
+} from "../../../utils/unit-places";
 import { pickImage } from "../../../utils/pickImage";
 import { sf, sw } from "../../../utils/responsive";
 
-function statusTone(status) {
-  const key = String(status || "").toLowerCase();
-  if (key === "active") return { bg: "#ECFDF5", text: "#047857", labelKey: "myUnits.statusActive" };
-  if (key === "pending") return { bg: "#FFFBEB", text: "#B45309", labelKey: "myUnits.statusPending" };
-  if (key === "rejected") return { bg: "#FEF2F2", text: "#B91C1C", labelKey: "myUnits.statusRejected" };
-  return { bg: "#F1F5F9", text: "#475569", labelKey: "myUnits.statusOther" };
+function rolePresentation(role) {
+  if (role === "owner") return { bg: "#E7F8F4", text: "#0F766E", labelKey: "myUnits.roleOwner" };
+  if (role === "tenant") return { bg: "#E8F0F7", text: "#1B4F8A", labelKey: "myUnits.roleTenant" };
+  if (role === "pending") return { bg: "#FFFBEB", text: "#B45309", labelKey: "myUnits.rolePending" };
+  if (role === "rejected") return { bg: "#FEF2F2", text: "#B91C1C", labelKey: "myUnits.roleRejected" };
+  return null;
+}
+
+function approvalPresentation(status) {
+  if (status === "approved") return { bg: "#ECFDF5", text: "#047857", labelKey: "myUnits.approvalApproved" };
+  if (status === "pending") return { bg: "#FFFBEB", text: "#B45309", labelKey: "myUnits.approvalPending" };
+  if (status === "rejected") return { bg: "#FEF2F2", text: "#B91C1C", labelKey: "myUnits.approvalRejected" };
+  return null;
+}
+
+function resolveApprovalStatus(unit) {
+  const raw = String(unit?.approval_status ?? "").trim().toLowerCase();
+  if (raw === "approved" || raw === "pending" || raw === "rejected") return raw;
+  const ownership = String(unit?.ownership_status ?? "").trim().toLowerCase();
+  if (ownership === "approved" || ownership === "pending" || ownership === "rejected") return ownership;
+  const assoc = String(unit?.association_status ?? "").trim().toLowerCase();
+  if (assoc === "active") return "approved";
+  if (assoc === "pending" || assoc === "rejected") return assoc;
+  return raw || null;
+}
+
+function viewerLivesInUnit(unit) {
+  const assoc = String(unit?.association_status ?? "").toLowerCase();
+  if (assoc !== "active") return false;
+  const occupancy = String(unit?.occupancy ?? "").toLowerCase();
+  if (occupancy === "rented" || occupancy === "vacant") return false;
+  return true;
+}
+
+function residentsSummary(unit, t) {
+  const count = Math.max(0, Number(unit?.resident_count ?? 0));
+  const occupancy = String(unit?.occupancy ?? "").toLowerCase();
+  const livesHere = viewerLivesInUnit(unit);
+
+  if (livesHere) {
+    if (occupancy === "live_here" && count <= 1) {
+      return t("myUnits.residentsYouLiveHere");
+    }
+    if (count === 0) {
+      return t("myUnits.residentsYouLiveHere");
+    }
+    return t("myUnits.residentsCount", { count });
+  }
+
+  if (occupancy === "rented" || occupancy === "vacant" || String(unit?.association_status ?? "") === "ownership") {
+    if (count === 0) {
+      return t("myUnits.residentsNone");
+    }
+    return t("myUnits.residentsCount", { count });
+  }
+
+  if (count === 0) {
+    return t("myUnits.residentsNone");
+  }
+  return t("myUnits.residentsCount", { count });
+}
+
+function billingSummary(unit, t) {
+  if (unit?.is_billing_contact) {
+    return { emphasize: true, text: t("myUnits.youAreBillingContact") };
+  }
+  const name = String(unit?.billing_contact?.name ?? "").trim();
+  if (name) {
+    return { emphasize: false, text: name };
+  }
+  return { emphasize: false, text: t("myUnits.noBillingContact") };
 }
 
 export default function MyUnitsScreen() {
@@ -76,6 +148,8 @@ export default function MyUnitsScreen() {
     };
   }, [requestOpen]);
 
+  const homeUnits = useMemo(() => units.filter((unit) => isWhereILive(unit)), [units]);
+
   const activeCount = useMemo(
     () => units.filter((u) => (u.association_status || "active") === "active").length,
     [units],
@@ -84,8 +158,15 @@ export default function MyUnitsScreen() {
   const enrolledUnitNumbers = useMemo(() => {
     const enrolled = new Set();
     for (const unit of units) {
-      const status = String(unit.association_status || "active").toLowerCase();
-      if (status !== "active" && status !== "pending" && status !== "invite") continue;
+      const status = String(unit.association_status || "").toLowerCase();
+      const approval = String(unit.approval_status || "").toLowerCase();
+      const linked =
+        status === "active" ||
+        status === "pending" ||
+        status === "invite" ||
+        approval === "approved" ||
+        approval === "pending";
+      if (!linked) continue;
       const number = String(unit.unit_number ?? "").trim().toLowerCase();
       if (number) enrolled.add(number);
     }
@@ -100,6 +181,20 @@ export default function MyUnitsScreen() {
       }),
     [catalog, enrolledUnitNumbers],
   );
+
+  const selectedExistingUnit = useMemo(() => {
+    if (isNewUnit) return null;
+    const key = unitNumber.trim().toLowerCase();
+    return selectableCatalog.find((row) => String(row.unit_number ?? "").trim().toLowerCase() === key) ?? null;
+  }, [isNewUnit, selectableCatalog, unitNumber]);
+
+  const homeownerTaken = Boolean(selectedExistingUnit?.has_homeowner);
+
+  useEffect(() => {
+    if (homeownerTaken && residenceType !== "tenant") {
+      setResidenceType("tenant");
+    }
+  }, [homeownerTaken, residenceType]);
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -173,6 +268,7 @@ export default function MyUnitsScreen() {
               unit_number: trimmed,
               is_new_unit: isNewUnit,
               residence_type: residenceType,
+              occupancy: residenceType === "homeowner" ? "live_here" : undefined,
               utility_bill_url: utilityUrl,
             },
           ],
@@ -205,17 +301,38 @@ export default function MyUnitsScreen() {
     );
   }
 
+  async function moveOut(unit, occupancy) {
+    const confirmed = await dialog.showConfirm(
+      t("myUnits.moveOutTitle"),
+      occupancy === "vacant" ? t("myUnits.moveOutVacantBody") : t("myUnits.moveOutRentBody"),
+      { confirmLabel: t("common.confirm"), cancelLabel: t("common.cancel") },
+    );
+    if (confirmed !== "confirm") return;
+
+    await runAction({
+      action: () => updateLandlordOccupancy(unit.ownership_id, occupancy),
+      successTitle: t("myUnits.movedOutTitle"),
+      successMessage: t("myUnits.movedOutBody"),
+      onSuccess: async () => {
+        await load({ silent: true });
+      },
+    });
+  }
+
   const canSubmitRequest =
     Boolean(unitNumber.trim()) &&
     Boolean(residenceType) &&
     Boolean(utilityFile?.uri) &&
     !submitting;
 
+  const footerInset = Math.max(insets.bottom, sw(12));
+
   return (
-    <SafeAreaView style={propertyStyles.safe} edges={["left", "right"]}>
+    <SafeAreaView style={styles.screen} edges={["left", "right"]}>
       <InternalScreenHeader title={t("myUnits.title")} onBack={() => router.back()} />
       <ScrollView
-        contentContainerStyle={{ padding: sw(16), paddingBottom: sw(40) }}
+        style={styles.scroll}
+        contentContainerStyle={{ padding: sw(16), paddingBottom: sw(16) }}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -229,7 +346,7 @@ export default function MyUnitsScreen() {
         <View style={styles.hero}>
           <Text style={styles.heroEyebrow}>{t("myUnits.eyebrow")}</Text>
           <Text style={styles.heroTitle}>
-            {t("myUnits.count", { count: activeCount })}
+            {t("myUnits.registeredCount", { count: homeUnits.length })}
           </Text>
           <Text style={styles.heroBody}>{t("myUnits.subtitle")}</Text>
           {meta?.pending_initial_package ? (
@@ -242,7 +359,7 @@ export default function MyUnitsScreen() {
 
         {loading ? (
           <ActivityIndicator style={{ marginTop: sw(24) }} color="#0F766E" />
-        ) : units.length === 0 ? (
+        ) : homeUnits.length === 0 ? (
           <View style={styles.empty}>
             <Feather name="home" size={28} color="#94A3B8" />
             <Text style={styles.emptyTitle}>{t("myUnits.emptyTitle")}</Text>
@@ -250,31 +367,62 @@ export default function MyUnitsScreen() {
           </View>
         ) : (
           <View style={{ gap: sw(10) }}>
-            {units.map((unit) => {
-              const tone = statusTone(unit.association_status);
-              const isRejected = String(unit.association_status || "").toLowerCase() === "rejected";
+            {homeUnits.map((unit) => {
+              const approvalKey = resolveApprovalStatus(unit);
+              const role = rolePresentation(residenceRole(unit));
+              const approval = approvalPresentation(approvalKey);
+              const residentsText = residentsSummary(unit, t);
+              const billing = billingSummary(unit, t);
+              const isRejected = approvalKey === "rejected";
+              const pendingOwnership = hasPendingOwnershipWhileLiving(unit);
               return (
-                <View key={`${unit.id}-${unit.association_status}`} style={styles.card}>
+                <View key={`${unit.id}-${unit.unit_number}-${approvalKey}`} style={styles.card}>
                   <View style={styles.cardTop}>
                     <View style={styles.iconWrap}>
                       <Feather name="home" size={18} color="#0F766E" />
                     </View>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.unitNumber}>{unit.unit_number}</Text>
-                      <Text style={styles.unitMeta}>
-                        {unit.is_billing_contact
-                          ? t("myUnits.youAreBillingContact")
-                          : unit.billing_contact?.name
-                            ? t("myUnits.billingContact", { name: unit.billing_contact.name })
-                            : t("myUnits.residentOnly")}
-                      </Text>
+                    <Text style={styles.unitNumber}>{t("nav.unit", { number: unit.unit_number })}</Text>
+                  </View>
+
+                  <View style={styles.detailPanel}>
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>{t("myUnits.roleLabel")}</Text>
+                      {role ? (
+                        <View style={[styles.badge, { backgroundColor: role.bg }]}>
+                          <Text style={[styles.badgeText, { color: role.text }]}>{t(role.labelKey)}</Text>
+                        </View>
+                      ) : (
+                        <Text style={styles.statusMissing}>{t("myUnits.statusMissing")}</Text>
+                      )}
                     </View>
-                    <View style={[styles.badge, { backgroundColor: tone.bg }]}>
-                      <Text style={[styles.badgeText, { color: tone.text }]}>
-                        {t(tone.labelKey)}
+                    <View style={styles.detailRow}>
+                      <Text style={styles.detailLabel}>{t("myUnits.approvalLabel")}</Text>
+                      {approval ? (
+                        <View style={[styles.badge, { backgroundColor: approval.bg }]}>
+                          <Text style={[styles.badgeText, { color: approval.text }]}>{t(approval.labelKey)}</Text>
+                        </View>
+                      ) : (
+                        <Text style={styles.statusMissing}>{t("myUnits.statusMissing")}</Text>
+                      )}
+                    </View>
+                    <View style={styles.residentsBlock}>
+                      <Text style={styles.detailLabel}>{t("myUnits.residentsLabel")}</Text>
+                      <Text style={styles.residentsText}>{residentsText}</Text>
+                    </View>
+                    <View style={styles.residentsBlock}>
+                      <Text style={styles.detailLabel}>{t("myUnits.billingContactLabel")}</Text>
+                      <Text
+                        style={[
+                          styles.residentsText,
+                          billing.emphasize && styles.billingYou,
+                          billing.text === t("myUnits.noBillingContact") && styles.billingMuted,
+                        ]}
+                      >
+                        {billing.text}
                       </Text>
                     </View>
                   </View>
+
                   {isRejected ? (
                     <Pressable
                       style={styles.reasonBtn}
@@ -299,19 +447,36 @@ export default function MyUnitsScreen() {
                       </Text>
                     </Pressable>
                   ) : null}
+
+                  {pendingOwnership ? (
+                    <Text style={styles.pendingNote}>{t("myUnits.ownershipPendingNote")}</Text>
+                  ) : null}
+
+                  {canMoveOutOfHome(unit) ? (
+                    <View style={styles.moveRow}>
+                      <Pressable style={styles.moveBtn} onPress={() => void moveOut(unit, "rented")}>
+                        <Text style={styles.moveBtnText}>{t("myUnits.rentOut")}</Text>
+                      </Pressable>
+                      <Pressable style={styles.moveBtn} onPress={() => void moveOut(unit, "vacant")}>
+                        <Text style={styles.moveBtnText}>{t("myUnits.leaveVacant")}</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                 </View>
               );
             })}
           </View>
         )}
+      </ScrollView>
 
-        {!meta?.pending_initial_package ? (
+      {!meta?.pending_initial_package ? (
+        <View style={[styles.footer, { paddingBottom: footerInset }]}>
           <Pressable style={styles.cta} onPress={() => void openRequest()}>
             <Feather name="plus" size={18} color="#FFF" />
             <Text style={styles.ctaText}>{t("myUnits.requestAnother")}</Text>
           </Pressable>
-        ) : null}
-      </ScrollView>
+        </View>
+      ) : null}
 
       <Modal visible={requestOpen} animationType="slide" transparent onRequestClose={() => setRequestOpen(false)}>
         <View style={styles.modalBackdrop}>
@@ -383,7 +548,10 @@ export default function MyUnitsScreen() {
                           <Pressable
                             key={row.id}
                             style={[styles.catalogRow, selected && styles.catalogRowOn]}
-                            onPress={() => setUnitNumber(row.unit_number)}
+                            onPress={() => {
+                              setUnitNumber(row.unit_number);
+                              if (row.has_homeowner) setResidenceType("tenant");
+                            }}
                           >
                             <Text style={[styles.catalogText, selected && styles.catalogTextOn]}>
                               {row.unit_number}
@@ -398,8 +566,15 @@ export default function MyUnitsScreen() {
 
                 <View style={[styles.toggleRow, { marginTop: sw(8) }]}>
                   <Pressable
-                    style={[styles.toggle, residenceType === "homeowner" && styles.toggleOn]}
-                    onPress={() => setResidenceType("homeowner")}
+                    disabled={homeownerTaken}
+                    style={[
+                      styles.toggle,
+                      residenceType === "homeowner" && styles.toggleOn,
+                      homeownerTaken && { opacity: 0.45 },
+                    ]}
+                    onPress={() => {
+                      if (!homeownerTaken) setResidenceType("homeowner");
+                    }}
                   >
                     <Text style={[styles.toggleText, residenceType === "homeowner" && styles.toggleTextOn]}>
                       {t("myUnits.homeowner")}
@@ -414,6 +589,9 @@ export default function MyUnitsScreen() {
                     </Text>
                   </Pressable>
                 </View>
+                {homeownerTaken ? (
+                  <Text style={styles.catalogEmpty}>{t("myUnits.homeownerTaken")}</Text>
+                ) : null}
 
                 <Pressable
                   style={[styles.uploadRow, utilityFile?.uri ? styles.uploadRowAttached : null]}
@@ -451,6 +629,16 @@ export default function MyUnitsScreen() {
 }
 
 const styles = {
+  screen: { flex: 1, backgroundColor: "#FFFFFF" },
+  scroll: { flex: 1 },
+  footer: {
+    paddingHorizontal: sw(16),
+    paddingTop: sw(12),
+    gap: sw(10),
+    borderTopWidth: 1,
+    borderTopColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+  },
   hero: {
     backgroundColor: "#F0FDFA",
     borderRadius: sw(18),
@@ -523,6 +711,41 @@ const styles = {
     flexDirection: "row",
     alignItems: "center",
     gap: sw(12),
+    marginBottom: sw(12),
+  },
+  detailPanel: {
+    borderRadius: sw(12),
+    borderWidth: 1,
+    borderColor: "#E6EEF6",
+    backgroundColor: "#F8FAFC",
+    padding: sw(12),
+    gap: sw(10),
+  },
+  detailRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: sw(12),
+  },
+  detailLabel: {
+    fontFamily: Fonts.semiBold,
+    fontSize: sf(12),
+    color: "#475569",
+  },
+  residentsBlock: { gap: sw(4) },
+  residentsText: {
+    fontFamily: Fonts.regular,
+    fontSize: sf(13),
+    color: "#334155",
+    lineHeight: sf(18),
+  },
+  billingYou: {
+    fontFamily: Fonts.semiBold,
+    color: "#0F766E",
+  },
+  billingMuted: {
+    color: "#94A3B8",
+    fontStyle: "italic",
   },
   iconWrap: {
     width: sw(40),
@@ -544,6 +767,7 @@ const styles = {
     color: "#64748B",
   },
   badge: {
+    alignSelf: "flex-start",
     borderRadius: 999,
     paddingHorizontal: sw(10),
     paddingVertical: sw(4),
@@ -551,8 +775,8 @@ const styles = {
   badgeText: {
     fontFamily: Fonts.semiBold,
     fontSize: sf(11),
-    textTransform: "capitalize",
   },
+  statusMissing: { fontFamily: Fonts.medium, fontSize: sf(13), color: "#94A3B8" },
   reasonBtn: {
     marginTop: sw(12),
     alignSelf: "flex-start",
@@ -571,8 +795,32 @@ const styles = {
     fontSize: sf(12),
     color: "#B91C1C",
   },
+  pendingNote: {
+    marginTop: sw(10),
+    fontFamily: Fonts.medium,
+    fontSize: sf(12),
+    color: "#B45309",
+  },
+  moveRow: {
+    marginTop: sw(12),
+    flexDirection: "row",
+    gap: sw(8),
+  },
+  moveBtn: {
+    flex: 1,
+    borderRadius: sw(12),
+    borderWidth: 1,
+    borderColor: "#99F6E4",
+    backgroundColor: "#F0FDFA",
+    paddingVertical: sw(10),
+    alignItems: "center",
+  },
+  moveBtnText: {
+    fontFamily: Fonts.semiBold,
+    fontSize: sf(12),
+    color: "#0F766E",
+  },
   cta: {
-    marginTop: sw(18),
     backgroundColor: "#0F766E",
     borderRadius: sw(14),
     minHeight: sw(48),

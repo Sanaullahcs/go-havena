@@ -12,6 +12,7 @@ import {
   fetchAdminCommunities,
   fetchAdminCommunitiesList,
   releaseCommunityAdmin,
+  fetchCommunityRequest,
   fetchCommunityRequests,
   rejectCommunityRequest,
   updateAdminCommunity,
@@ -26,7 +27,7 @@ import { AdjustFeatureSetModal } from "@/components/admin/adjust-feature-set-mod
 import { ContextualActivityModal } from "@/components/admin/contextual-activity-modal";
 import { ProvisionUserModal, type PresetCommunityAssignment } from "@/components/admin/provision-user-modal";
 import { fetchRegions, type Region } from "@/lib/api/regions";
-import { apiError, apiFieldErrors } from "@/lib/api/client";
+import { apiError, apiFieldErrors, isApiTimeout, isReviewAlreadySettled } from "@/lib/api/client";
 import { PhoneDisplay } from "@/components/admin/phone-display";
 import { UtilityBillPreview } from "@/components/admin/utility-bill-preview";
 import { PageError, PageLoader } from "@/components/shared/page-states";
@@ -127,6 +128,20 @@ function formatDate(value: string | null | undefined) {
     });
   } catch {
     return value;
+  }
+}
+
+async function settledCommunityReview(
+  id: number,
+  status: "approved" | "rejected",
+  err: unknown,
+): Promise<boolean> {
+  if (!isApiTimeout(err) && !isReviewAlreadySettled(err)) return false;
+  try {
+    const fresh = await fetchCommunityRequest(id);
+    return fresh.data.review_status === status;
+  } catch {
+    return false;
   }
 }
 
@@ -359,12 +374,23 @@ export default function CommunitiesPage() {
     setReviewSubmitting(true);
     try {
       const picked = regions.find((r) => r.id === Number(approveRegionId));
-      await approveCommunityRequest(viewing.id, Number(approveRegionId), picked?.area);
-      toastSuccess("Community approved.");
+      const requestId = viewing.id;
+      const res = await approveCommunityRequest(requestId, Number(approveRegionId), picked?.area);
+      setRequests((current) => current.filter((item) => item.id !== requestId));
+      toastSuccess(res.message || "Community approved.");
       setViewing(null);
-      load(true);
+      await load(true);
     } catch (err) {
-      toastError(apiError(err));
+      const requestId = viewing.id;
+      const settled = await settledCommunityReview(requestId, "approved", err);
+      if (settled) {
+        setRequests((current) => current.filter((item) => item.id !== requestId));
+        toastSuccess("Community approved.");
+        setViewing(null);
+        await load(true);
+      } else {
+        toastError(apiError(err));
+      }
     } finally {
       setReviewSubmitting(false);
     }
@@ -382,12 +408,23 @@ export default function CommunitiesPage() {
 
     setReviewSubmitting(true);
     try {
-      await rejectCommunityRequest(viewing.id, rejectReason.trim() || undefined);
-      toastSuccess("Community request rejected.");
+      const requestId = viewing.id;
+      const res = await rejectCommunityRequest(requestId, rejectReason.trim() || undefined);
+      setRequests((current) => current.filter((item) => item.id !== requestId));
+      toastSuccess(res.message || "Community request rejected.");
       setViewing(null);
-      load(true);
+      await load(true);
     } catch (err) {
-      toastError(apiError(err));
+      const requestId = viewing.id;
+      const settled = await settledCommunityReview(requestId, "rejected", err);
+      if (settled) {
+        setRequests((current) => current.filter((item) => item.id !== requestId));
+        toastSuccess("Community request rejected.");
+        setViewing(null);
+        await load(true);
+      } else {
+        toastError(apiError(err));
+      }
     } finally {
       setReviewSubmitting(false);
     }

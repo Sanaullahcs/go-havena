@@ -24,6 +24,10 @@ class NotificationController extends Controller
         NotificationCommunityScope::apply($base, $user);
         $this->applyFeatureVisibility($base, $user);
 
+        if ($request->boolean('property_only')) {
+            $this->applyPropertyPortalScope($base);
+        }
+
         $unread = (clone $base)->whereNull('read_at')->count();
         $unreadMessages = $this->unreadMessageNotificationCount($base);
         $totalAll = (clone $base)->count();
@@ -113,9 +117,36 @@ class NotificationController extends Controller
             ->whereNull('read_at');
         NotificationCommunityScope::apply($query, $user);
         $this->applyFeatureVisibility($query, $user);
+        if ($request->boolean('property_only')) {
+            $this->applyPropertyPortalScope($query);
+        }
         $query->update(['read_at' => now()]);
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Landlord web inbox: bills, occupancy, unit registration, and resident messages.
+     * Community feed, notices, events, polls, and membership alerts stay on the mobile app.
+     */
+    private function applyPropertyPortalScope(Builder $query): void
+    {
+        $query->where(function (Builder $keep) {
+            $keep->where('action_url', 'like', '%property-management%')
+                ->orWhere('action_url', 'like', '%service-bill%')
+                ->orWhere('action_url', 'like', '%/screens/my-units%')
+                ->orWhere('action_url', 'like', '%/screens/messages%')
+                ->orWhere('action_url', 'like', '%/admin/messages%')
+                ->orWhere('type', 'message')
+                ->orWhere('data->kind', 'like', 'service_bill_%')
+                ->orWhere('data->kind', 'unit_registration_approved')
+                ->orWhere('data->kind', 'message')
+                ->orWhere('data->kind', 'new_message')
+                ->orWhere('title', 'like', '%Service Bill%')
+                ->orWhere('title', 'like', '%Payment%')
+                ->orWhere('title', 'like', '%Unit registration%')
+                ->orWhere('title', 'like', 'New Service%');
+        });
     }
 
     /**

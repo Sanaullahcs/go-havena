@@ -267,6 +267,7 @@ export default function CommunityFeedPanel() {
           >
             <UserAvatar
               source={currentUser?.profile?.avatar_url ?? currentUser?.avatar_url}
+              userId={currentUser?.id}
               name={displayName}
               size={sw(38)}
             />

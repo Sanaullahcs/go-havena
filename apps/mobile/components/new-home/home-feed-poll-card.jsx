@@ -134,7 +134,7 @@ function HomeFeedPollCardInner({
 
         <View style={styles.contentArea}>
           <Pressable style={styles.authorRow} onPress={onProfile} hitSlop={6}>
-            <UserAvatar source={post.user?.avatar} name={authorName} size={sw(30)} style={styles.avatar} />
+            <UserAvatar source={post.user?.avatar} userId={post.user?.id ?? post.user_id} name={authorName} size={sw(30)} style={styles.avatar} />
             <View style={styles.authorCopy}>
               <Text style={styles.authorName} numberOfLines={1}>
                 {authorName}

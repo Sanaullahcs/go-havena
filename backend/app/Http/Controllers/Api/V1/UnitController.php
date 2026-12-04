@@ -30,7 +30,7 @@ class UnitController extends Controller
             || AdminRoleService::isSystemAdmin($request->user());
 
         return response()->json([
-            'data' => $this->units->listCommunityUnits($id, $includeOffice),
+            'data' => $this->units->listCommunityUnits($id, $includeOffice, (int) $request->user()->id),
         ]);
     }
 
@@ -61,6 +61,8 @@ class UnitController extends Controller
     public function mine(Request $request): JsonResponse
     {
         $communityId = $this->resolveResidentCommunityId($request);
+        app(\App\Services\Landlord\LandlordPortfolioService::class)
+            ->healLiveHereOwnership((int) $request->user()->id, $communityId);
         $list = $this->units->userUnitsBrief($request->user(), $communityId);
         $list = array_map(
             fn (array $row) => $this->transfers->enrichResidentUnit($row, $request->user()),
@@ -105,6 +107,7 @@ class UnitController extends Controller
             'units.*.unit_number' => 'required|string|max:50',
             'units.*.is_new_unit' => 'sometimes|boolean',
             'units.*.residence_type' => 'nullable|in:homeowner,tenant',
+            'units.*.occupancy' => 'nullable|in:live_here,rented,vacant',
             'units.*.utility_bill_url' => 'required|string|max:1024',
             'units.*.ownership_proof_url' => 'nullable|string|max:1024',
             'units.*.tenancy_proof_url' => 'nullable|string|max:1024',
@@ -137,6 +140,7 @@ class UnitController extends Controller
             'units.*.unit_number' => 'required|string|max:50',
             'units.*.is_new_unit' => 'sometimes|boolean',
             'units.*.residence_type' => 'required|in:homeowner,tenant',
+            'units.*.occupancy' => 'nullable|in:live_here,rented,vacant',
             'units.*.utility_bill_url' => 'required|string|max:1024',
             'units.*.ownership_proof_url' => 'nullable|string|max:1024',
             'units.*.tenancy_proof_url' => 'nullable|string|max:1024',
@@ -385,7 +389,24 @@ class UnitController extends Controller
             return (int) $request->community_id;
         }
 
-        return UserActingContextService::requireCurrentCommunityId($request->user());
+        $current = UserActingContextService::currentCommunityId($request->user());
+        if ($current) {
+            return $current;
+        }
+
+        // A self-signup resident is still pending approval, so they have no
+        // unlocked community yet. Their unit list still has to show the unit
+        // they just submitted, with its pending status.
+        $membership = DB::table('community_memberships')
+            ->where('user_id', $request->user()->id)
+            ->whereIn('status', ['approved', 'pending'])
+            ->orderByRaw("CASE status WHEN 'approved' THEN 0 ELSE 1 END")
+            ->orderBy('id')
+            ->first();
+
+        abort_if(! $membership, 422, 'No approved community membership found.');
+
+        return (int) $membership->community_id;
     }
 
     /** Allow pending membership during complete-profile onboarding. */

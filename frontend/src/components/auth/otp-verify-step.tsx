@@ -28,6 +28,8 @@ type OtpVerifyStepProps = {
   /** Kept for callers; expiry copy stays static at OTP_EXPIRE_MINUTES. */
   expiresInSeconds?: number | null;
   onExpired?: () => void;
+  /** When true, a short code can be submitted so the parent can show a required-field message. */
+  allowShortCode?: boolean;
 };
 
 const RESEND_NOTICE_MS = 2500;
@@ -47,6 +49,7 @@ export function OtpVerifyStep({
   expiresAt = null,
   expiresInSeconds = null,
   onExpired,
+  allowShortCode = false,
 }: OtpVerifyStepProps) {
   const {
     canResend,
@@ -248,7 +251,7 @@ export function OtpVerifyStep({
       <LoadingButton
         type="button"
         onClick={() => runVerify(otp)}
-        disabled={otp.length !== 6 || sending || busy || verifyDisabled}
+        disabled={(!allowShortCode && otp.length !== 6) || sending || busy || verifyDisabled}
         loading={verifying}
         loadingText="Verifying…"
         className="nl-auth-btn nl-auth-btn--arrow w-full py-3"

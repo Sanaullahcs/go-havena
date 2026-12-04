@@ -1,8 +1,11 @@
 import { getPhoneValidationError, type PhoneFieldState } from "@/lib/phone/format";
 import { type FieldErrors, validateEmailField } from "@/lib/admin/form-validation-utils";
+import { composePersonName, splitPersonName } from "@/lib/admin/person-name";
 
 export type InviteMemberForm = {
   name: string;
+  firstName?: string;
+  lastName?: string;
   email: string;
   unit: string;
   /** Extra units beyond the first (optional). Prefer `units` when inviting multi-unit. */
@@ -40,6 +43,45 @@ export function inviteMemberNameFieldError(name: string): string | null {
   return null;
 }
 
+const INVITE_NAME_COMBINED_MAX_MESSAGE = "First and last name together can be at most 25 characters.";
+
+export function inviteMemberNamePartFieldError(value: string, label: "First name" | "Last name"): string | null {
+  const trimmed = value.trim();
+  if (!trimmed) return `${label} is required.`;
+  if (!INVITE_MEMBER_NAME_RE.test(trimmed)) {
+    return `${label} can only contain letters, spaces, and full stops.`;
+  }
+  return null;
+}
+
+export function inviteNameParts(form: Pick<InviteMemberForm, "name" | "firstName" | "lastName">) {
+  if (form.firstName !== undefined || form.lastName !== undefined) {
+    return { firstName: form.firstName ?? "", lastName: form.lastName ?? "" };
+  }
+  return splitPersonName(form.name);
+}
+
+export function inviteMemberDisplayName(form: Pick<InviteMemberForm, "name" | "firstName" | "lastName">) {
+  const parts = inviteNameParts(form);
+  const composed = composePersonName(parts.firstName, parts.lastName);
+  return composed || form.name.trim();
+}
+
+export function inviteMemberNamePartsFieldErrors(firstName: string, lastName: string): {
+  firstName?: string;
+  lastName?: string;
+} {
+  const errors: { firstName?: string; lastName?: string } = {};
+  const firstError = inviteMemberNamePartFieldError(firstName, "First name");
+  const lastError = inviteMemberNamePartFieldError(lastName, "Last name");
+  if (firstError) errors.firstName = firstError;
+  if (lastError) errors.lastName = lastError;
+  if (!errors.firstName && !errors.lastName && composePersonName(firstName, lastName).length > 25) {
+    errors.lastName = INVITE_NAME_COMBINED_MAX_MESSAGE;
+  }
+  return errors;
+}
+
 export function inviteMemberUnitFieldError(unit: string): string | null {
   if (!unit.trim()) return "Unit / Apartment is required.";
   if (unit.length > 20 || !unitHasOnlyAllowedChars(unit) || !INVITE_MEMBER_UNIT_RE.test(unit)) {
@@ -52,6 +94,23 @@ export function inviteMemberUnitFieldError(unit: string): string | null {
 export function inviteMemberNameLiveError(name: string): string | null {
   if (!name.trim()) return null;
   return inviteMemberNameFieldError(name);
+}
+
+export function inviteMemberFirstNameLiveError(firstName: string): string | null {
+  if (!firstName.trim()) return null;
+  const error = inviteMemberNamePartFieldError(firstName, "First name");
+  return error === "First name is required." ? null : error;
+}
+
+export function inviteMemberLastNameLiveError(firstName: string, lastName: string): string | null {
+  if (lastName.trim()) {
+    const error = inviteMemberNamePartFieldError(lastName, "Last name");
+    if (error && error !== "Last name is required.") return error;
+  }
+  if (firstName.trim() && lastName.trim() && composePersonName(firstName, lastName).length > 25) {
+    return INVITE_NAME_COMBINED_MAX_MESSAGE;
+  }
+  return null;
 }
 
 export function inviteMemberUnitLiveError(unit: string): string | null {
@@ -86,8 +145,8 @@ export function validateInviteMemberForm(
 ): FieldErrors {
   const errors: FieldErrors = {};
 
-  const nameError = inviteMemberNameFieldError(form.name);
-  if (nameError) errors.name = nameError;
+  const parts = inviteNameParts(form);
+  Object.assign(errors, inviteMemberNamePartsFieldErrors(parts.firstName, parts.lastName));
 
   const emailError = validateEmailField(form.email);
   if (emailError) errors.email = emailError;

@@ -2,19 +2,24 @@ import React from "react";
 import { View, StyleSheet, ActivityIndicator } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import CrispImage from "../ui/crisp-image";
+import { useSessionUser } from "../../hooks/use-session-user";
+import { liveAvatarSource } from "../../utils/profile-display";
 
 /**
  * Profile photo only — not utility bill. Empty state uses user/camera icon.
  */
 export default function ProfilePhotoAvatar({
   avatarUrl,
+  userId,
   size = 44,
   uploading = false,
   uploadFailed = false,
   showEditBadge = true,
   style,
 }) {
-  const hasPhoto = Boolean(avatarUrl);
+  const sessionUser = useSessionUser();
+  const photoUrl = liveAvatarSource(sessionUser, userId, avatarUrl);
+  const hasPhoto = Boolean(photoUrl);
   const badgeSize = Math.max(16, Math.round(size * 0.36));
   const iconSize = Math.max(18, Math.round(size * 0.4));
 
@@ -36,7 +41,7 @@ export default function ProfilePhotoAvatar({
       >
         {hasPhoto ? (
           <CrispImage
-            source={{ uri: avatarUrl }}
+            source={{ uri: photoUrl }}
             style={{ width: size, height: size, borderRadius: radius }}
             contentFit="cover"
           />
