@@ -3,7 +3,15 @@ import { getCommunityId, getToken } from "./auth-session";
 import { API_BASE_URL } from "../constants/api-config";
 import { resolveMediaUrl } from "../utils/profile-display";
 import { guessImageMeta, uploadMultipartFile } from "../utils/upload-form-data";
+import { isSupportedUploadImageAsync } from "../utils/supported-image-format";
 import i18n from "../i18n";
+
+function unsupportedImageFormatError() {
+  const error = new Error(i18n.t("imagePicker.unsupportedImageFormatMessage"));
+  error.code = "UNSUPPORTED_IMAGE_FORMAT";
+  error.dialogTitle = i18n.t("imagePicker.unsupportedImageFormat");
+  return error;
+}
 
 /** Mobile UI uses item/service; API expects for_sale/service/deal */
 export function normalizeListingType(type) {
@@ -41,19 +49,33 @@ export async function uploadListingImage(uri, assetMeta = {}) {
   const token = await getToken();
   if (!token) throw new Error(i18n.t("imagePicker.signInRequired"));
 
+  const asset = { uri, ...assetMeta };
+  if (!(await isSupportedUploadImageAsync(asset))) {
+    throw unsupportedImageFormatError();
+  }
+
   const communityId = await getCommunityId();
   const { mimeType } = guessImageMeta(uri, assetMeta, "listing-photo");
   const headers = {};
   if (communityId) headers["X-Community-Id"] = String(communityId);
 
-  const body = await uploadMultipartFile({
-    url: `${API_BASE_URL}/listings/upload-image`,
-    uri,
-    fieldName: "image",
-    token,
-    mimeType,
-    headers,
-  });
+  let body;
+  try {
+    body = await uploadMultipartFile({
+      url: `${API_BASE_URL}/listings/upload-image`,
+      uri,
+      fieldName: "image",
+      token,
+      mimeType,
+      headers,
+    });
+  } catch (error) {
+    const message = String(error?.message ?? error?.errors?.image?.[0] ?? "");
+    if (/image field must be an image/i.test(message) || /must be an image/i.test(message)) {
+      throw unsupportedImageFormatError();
+    }
+    throw error;
+  }
 
   const imageUrl = resolveMediaUrl(body?.data?.image_url);
   if (!imageUrl) throw new Error(i18n.t("imagePicker.uploadFailed"));

@@ -47,6 +47,10 @@ import {
   validateCommunitySetupForm,
 } from "../src/lib/admin/community-setup-validation";
 import {
+  isMeaningfulListingTitle,
+  validateListingForm,
+} from "../src/lib/admin/listing-form-validation";
+import {
   clearRegisterOtpChallenge,
   isPersistedChallengeFresh,
   parseRegisterOtpChallengeCookie,
@@ -1704,6 +1708,94 @@ console.log("\nStaff duplicate email validation");
     inputClass("error").includes("!border-red-300"),
     "error input class uses important red border so .nl-input cannot hide it",
   );
+}
+
+console.log("\nListing title validation");
+{
+  const meaningfulMessage = "Please enter a valid and meaningful listing title.";
+  const minLengthMessage = "Title must contain at least 3 characters.";
+  for (const title of ["@#$%^&*", "123456", "M@#$%^&*", "A!!!!@@@@", "🏠📱🚗"]) {
+    assert(!isMeaningfulListingTitle(title), `rejects ${title}`);
+  }
+  for (const title of [
+    "iPhone 15 Pro Max",
+    "26-inch Mountain Bicycle",
+    'Samsung 43" Smart TV',
+    "Men’s Winter Jacket",
+    "Dining Table (6 Chairs)",
+  ]) {
+    assert(isMeaningfulListingTitle(title), `allows ${title}`);
+  }
+
+  const tooShort = validateListingForm(
+    {
+      type: "for_sale",
+      title: "ab",
+      description: "Used item",
+      price: "10",
+      category: "Other",
+      condition: "Good",
+      location: "",
+    },
+    { photoCount: 0 },
+  );
+  assert(tooShort.title === minLengthMessage, "short title uses min-length message");
+
+  const paddedShort = validateListingForm(
+    {
+      type: "service",
+      title: "  ab  ",
+      description: "Weekly yard care",
+      price: "40",
+      category: "Cleaning",
+      condition: "",
+      location: "",
+    },
+    { photoCount: 0 },
+  );
+  assert(paddedShort.title === minLengthMessage, "trimmed short title uses min-length message");
+
+  const exactMin = validateListingForm(
+    {
+      type: "for_sale",
+      title: "Bag",
+      description: "Small item",
+      price: "5",
+      category: "Other",
+      condition: "Good",
+      location: "",
+    },
+    { photoCount: 0 },
+  );
+  assert(!hasFieldErrors(exactMin), "3-character meaningful title allowed");
+
+  const junk = validateListingForm(
+    {
+      type: "for_sale",
+      title: "M@#$%^&*",
+      description: "Used item",
+      price: "10",
+      category: "Other",
+      condition: "Good",
+      location: "",
+    },
+    { photoCount: 0 },
+  );
+  assert(junk.title === meaningfulMessage, "for_sale junk title uses meaningful message");
+
+  const serviceOk = validateListingForm(
+    {
+      type: "service",
+      title: "Lawn mowing & yard cleanup",
+      description: "Weekly yard care",
+      price: "40",
+      category: "Cleaning",
+      condition: "",
+      location: "",
+    },
+    { photoCount: 0 },
+  );
+  assert(!hasFieldErrors(serviceOk), "service listing with punctuation title allowed");
 }
 
 console.log(`\nResults: ${passed} passed, ${failed} failed\n`);

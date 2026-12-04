@@ -161,4 +161,144 @@ class ListingPhotosTest extends TestCase
             'X-Community-Id' => (string) $community->id,
         ])->assertStatus(422);
     }
+
+    public function test_create_listing_rejects_meaningless_titles(): void
+    {
+        ['community' => $community, 'resident' => $resident] = $this->seedCommunityWithResident();
+
+        Sanctum::actingAs($resident);
+
+        $headers = ['X-Community-Id' => (string) $community->id];
+        $message = \App\Support\ListingTitle::MEANINGFUL_MESSAGE;
+        $minMessage = \App\Support\ListingTitle::MIN_LENGTH_MESSAGE;
+
+        foreach (['123456', '@#$%^&*', 'M@#$%^&*', 'A!!!!@@@@', '🏠📱🚗'] as $badTitle) {
+            $this->postJson('/api/v1/listings', [
+                'type'        => 'for_sale',
+                'title'       => $badTitle,
+                'description' => 'Meaningless titles should be rejected.',
+                'price'       => 25,
+                'category'    => 'Other',
+                'condition'   => 'Good',
+            ], $headers)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors(['title'])
+                ->assertJsonFragment(['title' => [$message]]);
+        }
+
+        foreach (['ab', '  ab  ', 'A'] as $shortTitle) {
+            $this->postJson('/api/v1/listings', [
+                'type'        => 'for_sale',
+                'title'       => $shortTitle,
+                'description' => 'Short titles should be rejected.',
+                'price'       => 25,
+                'category'    => 'Other',
+                'condition'   => 'Good',
+            ], $headers)
+                ->assertStatus(422)
+                ->assertJsonValidationErrors(['title'])
+                ->assertJsonFragment(['title' => [$minMessage]]);
+        }
+
+        $this->postJson('/api/v1/listings', [
+            'type'        => 'service',
+            'title'       => 'xy',
+            'description' => 'Service listings use the same title length rules.',
+            'price'       => 40,
+            'category'    => 'Cleaning',
+        ], $headers)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['title'])
+            ->assertJsonFragment(['title' => [$minMessage]]);
+
+        $this->postJson('/api/v1/listings', [
+            'type'        => 'service',
+            'title'       => 'M@#$%^&*',
+            'description' => 'Service listings use the same title rules.',
+            'price'       => 40,
+            'category'    => 'Cleaning',
+        ], $headers)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['title'])
+            ->assertJsonFragment(['title' => [$message]]);
+
+        $this->postJson('/api/v1/listings', [
+            'type'        => 'for_sale',
+            'title'       => 'Bag',
+            'description' => 'Three-character meaningful titles should be allowed.',
+            'price'       => 5,
+            'category'    => 'Other',
+            'condition'   => 'Good',
+        ], $headers)
+            ->assertCreated()
+            ->assertJsonPath('data.status', fn ($status) => in_array($status, ['pending', 'approved'], true));
+
+        $this->postJson('/api/v1/listings', [
+            'type'        => 'for_sale',
+            'title'       => 'iPhone 15 Pro Max',
+            'description' => 'Mixed letter and number titles should be allowed.',
+            'price'       => 700,
+            'category'    => 'Electronics',
+            'condition'   => 'Like New',
+        ], $headers)
+            ->assertCreated()
+            ->assertJsonPath('data.status', fn ($status) => in_array($status, ['pending', 'approved'], true));
+
+        $this->postJson('/api/v1/listings', [
+            'type'        => 'service',
+            'title'       => 'Lawn mowing & yard cleanup',
+            'description' => 'Service titles with punctuation should be allowed.',
+            'price'       => 40,
+            'category'    => 'Cleaning',
+        ], $headers)
+            ->assertCreated()
+            ->assertJsonPath('data.status', fn ($status) => in_array($status, ['pending', 'approved'], true));
+
+        $tooLong = str_repeat('A', \App\Support\ListingTitle::MAX_LENGTH + 1);
+        $this->postJson('/api/v1/listings', [
+            'type'        => 'for_sale',
+            'title'       => $tooLong,
+            'description' => 'Titles over 200 characters should be rejected.',
+            'price'       => 25,
+            'category'    => 'Other',
+            'condition'   => 'Good',
+        ], $headers)
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['title']);
+    }
+
+    public function test_update_listing_rejects_meaningless_titles(): void
+    {
+        ['community' => $community, 'resident' => $resident] = $this->seedCommunityWithResident();
+
+        Sanctum::actingAs($resident);
+
+        $create = $this->postJson('/api/v1/listings', [
+            'type'        => 'for_sale',
+            'title'       => 'Dining Table (6 Chairs)',
+            'description' => 'Solid oak dining set.',
+            'price'       => 150,
+            'category'    => 'Furniture',
+            'condition'   => 'Good',
+        ], [
+            'X-Community-Id' => (string) $community->id,
+        ])->assertCreated();
+
+        $id = (int) $create->json('data.id');
+
+        $this->patchJson('/api/v1/listings/'.$id, [
+            'title' => 'M@#$%^&*',
+        ], [
+            'X-Community-Id' => (string) $community->id,
+        ])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors(['title'])
+            ->assertJsonFragment(['title' => [\App\Support\ListingTitle::MEANINGFUL_MESSAGE]]);
+
+        $this->patchJson('/api/v1/listings/'.$id, [
+            'title' => 'Samsung 43" Smart TV',
+        ], [
+            'X-Community-Id' => (string) $community->id,
+        ])->assertOk();
+    }
 }

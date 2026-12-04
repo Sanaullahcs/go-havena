@@ -112,6 +112,10 @@ function friendlyValidationMessage(message) {
     return "The file could not be uploaded. Please take or choose the photo again, then retry.";
   }
 
+  if (/image field must be an image/i.test(text) || /^the .+ must be an image\.?$/i.test(text)) {
+    return i18n.t("imagePicker.unsupportedImageFormatMessage");
+  }
+
   if (
     /max:\s*5120/i.test(text) ||
     /greater than 5120/i.test(text) ||

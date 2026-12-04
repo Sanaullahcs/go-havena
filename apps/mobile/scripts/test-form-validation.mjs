@@ -15,6 +15,7 @@ import {
   validateFeedPostForm,
   validateFeedCommentForm,
   validateBusinessForm,
+  isMeaningfulListingTitle,
   validateListingForm,
   validateDealForm,
   validateDealMenuItem,
@@ -432,6 +433,199 @@ console.log("\nListing validation");
   );
   assertHasError(errs, "title", "title");
   assertHasError(errs, "condition", "condition");
+
+  const meaningfulMessage = "Please enter a valid and meaningful listing title.";
+  const minLengthMessage = "Title must contain at least 3 characters.";
+
+  const invalidTitles = [
+    "@#$%^&*",
+    "123456",
+    "M@#$%^&*",
+    "A!!!!@@@@",
+    "🏠📱🚗",
+    "   ",
+  ];
+  for (const title of invalidTitles) {
+    assert(!isMeaningfulListingTitle(title), `rejects meaningless title: ${JSON.stringify(title)}`);
+  }
+
+  const validTitles = [
+    "iPhone 15 Pro Max",
+    "26-inch Mountain Bicycle",
+    'Samsung 43" Smart TV',
+    "Men’s Winter Jacket",
+    "Dining Table (6 Chairs)",
+    "دراجة 26",
+  ];
+  for (const title of validTitles) {
+    assert(isMeaningfulListingTitle(title), `allows meaningful title: ${JSON.stringify(title)}`);
+  }
+
+  const tooShort = validateListingForm(
+    {
+      title: "ab",
+      description: "A solid used bike for the community.",
+      price: "50",
+      category: "Sports",
+      condition: "Good",
+      location: "",
+      photos: [],
+    },
+    { listingType: "item" },
+  );
+  assertHasError(tooShort, "title", "2-character title rejected");
+  assert(tooShort.title === minLengthMessage, "short title uses min-length message");
+
+  const paddedShort = validateListingForm(
+    {
+      title: "  ab  ",
+      description: "A solid used bike for the community.",
+      price: "50",
+      category: "Sports",
+      condition: "Good",
+      location: "",
+      photos: [],
+    },
+    { listingType: "item" },
+  );
+  assert(paddedShort.title === minLengthMessage, "trimmed short title uses min-length message");
+
+  const exactMin = validateListingForm(
+    {
+      title: "Bag",
+      description: "Small item for neighbors.",
+      price: "5",
+      category: "Other",
+      condition: "Good",
+      location: "",
+      photos: [],
+    },
+    { listingType: "item" },
+  );
+  assertNoErrors(exactMin, "3-character meaningful title allowed");
+
+  const titleAtMax = "A".repeat(LIMITS.listingTitle);
+  assert(titleAtMax.length === LIMITS.listingTitle, "fixture title is exactly 200");
+  const cappedPaste = applyCharacterLimit("Short", `${titleAtMax}EXTRA`, LIMITS.listingTitle);
+  assert(cappedPaste.length === LIMITS.listingTitle, "listing title paste hard-capped at 200");
+  assert(
+    applyCharacterLimit(titleAtMax, `${titleAtMax}X`, LIMITS.listingTitle) === titleAtMax,
+    "further typing blocked once title is at 200",
+  );
+
+  const atMaxForm = validateListingForm(
+    {
+      title: `Bike ${"x".repeat(LIMITS.listingTitle - 5)}`,
+      description: "Hard max should not show a length error.",
+      price: "50",
+      category: "Sports",
+      condition: "Good",
+      location: "",
+      photos: [],
+    },
+    { listingType: "item" },
+  );
+  assert(!atMaxForm.title, "200-character title does not show a max-length error");
+
+  const numericOnly = validateListingForm(
+    {
+      title: "123456",
+      description: "A solid used bike for the community.",
+      price: "50",
+      category: "Sports",
+      condition: "Good",
+      location: "",
+      photos: [],
+    },
+    { listingType: "item" },
+  );
+  assertHasError(numericOnly, "title", "numeric-only title rejected");
+  assert(numericOnly.title === meaningfulMessage, "numeric-only title uses meaningful message");
+
+  const symbolsOnly = validateListingForm(
+    {
+      title: "@#$%^&*",
+      description: "Weekend lawn care around the block.",
+      price: "40",
+      category: "Cleaning",
+      condition: "",
+      location: "",
+      photos: [],
+    },
+    { listingType: "service" },
+  );
+  assertHasError(symbolsOnly, "title", "symbol-only service title rejected");
+
+  const letterWithJunk = validateListingForm(
+    {
+      title: "M@#$%^&*",
+      description: "Should not post with a junk title.",
+      price: "10",
+      category: "Other",
+      condition: "Good",
+      location: "",
+      photos: [],
+    },
+    { listingType: "item" },
+  );
+  assertHasError(letterWithJunk, "title", "letter+junk title rejected");
+  assert(letterWithJunk.title === meaningfulMessage, "letter+junk uses meaningful message");
+
+  const mixedItem = validateListingForm(
+    {
+      title: "iPhone 15 Pro",
+      description: "Lightly used phone with case.",
+      price: "700",
+      category: "Electronics",
+      condition: "Like New",
+      location: "",
+      photos: [],
+    },
+    { listingType: "item" },
+  );
+  assertNoErrors(mixedItem, "letter+number item title allowed");
+
+  const arabicTitle = validateListingForm(
+    {
+      title: "دراجة 26",
+      description: "دراجة جبلية بحالة جيدة.",
+      price: "120",
+      category: "Sports",
+      condition: "Good",
+      location: "",
+      photos: [],
+    },
+    { listingType: "item" },
+  );
+  assertNoErrors(arabicTitle, "non-Latin letter title allowed");
+
+  const serviceTitle = validateListingForm(
+    {
+      title: "Lawn mowing & yard cleanup",
+      description: "Weekly yard care for neighbors.",
+      price: "40",
+      category: "Cleaning",
+      condition: "",
+      location: "",
+      photos: [],
+    },
+    { listingType: "service" },
+  );
+  assertNoErrors(serviceTitle, "service title with ampersand allowed");
+
+  const shortKeepsDisabled = validateListingForm(
+    {
+      title: "ab",
+      description: "Valid description text.",
+      price: "40",
+      category: "Cleaning",
+      condition: "",
+      location: "Lobby",
+      photos: [],
+    },
+    { listingType: "service" },
+  );
+  assert(hasFieldErrors(shortKeepsDisabled), "post stays disabled while title is under 3 chars");
 }
 
 console.log("\nCommunity request validation");

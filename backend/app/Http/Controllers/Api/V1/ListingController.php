@@ -10,7 +10,9 @@ use App\Services\AdminRoleService;
 use App\Services\NotificationService;
 use App\Services\UserActingContextService;
 use App\Services\UserBlockService;
+use App\Support\ListingTitle;
 use App\Support\MediaUrl;
+use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -210,7 +212,7 @@ class ListingController extends Controller
 
         $request->validate([
             'type'        => 'required|in:for_sale,service,deal,item',
-            'title'       => 'required|string|max:200',
+            'title'       => ['required', 'string', 'max:'.ListingTitle::MAX_LENGTH, self::listingTitleRule()],
             'price'       => 'required|numeric|min:0',
             'description' => 'required|string',
             'category'    => 'required|string|max:60',
@@ -219,6 +221,8 @@ class ListingController extends Controller
             'images'      => 'nullable|array|max:'.self::MAX_LISTING_IMAGES,
             'images.*'    => 'string|max:500',
             'community_id'=> 'nullable|integer|exists:communities,id',
+        ], [
+            'title.max' => 'Title must be '.ListingTitle::MAX_LENGTH.' characters or less.',
         ]);
 
         $type = $request->type === 'item' ? 'for_sale' : $request->type;
@@ -306,12 +310,14 @@ class ListingController extends Controller
         }
 
         $request->validate([
-            'title'       => 'sometimes|required|string|max:200',
+            'title'       => ['sometimes', 'required', 'string', 'max:'.ListingTitle::MAX_LENGTH, self::listingTitleRule()],
             'price'       => 'sometimes|required|numeric|min:0',
             'description' => 'sometimes|required|string',
             'category'    => 'sometimes|required|string|max:60',
             'condition'   => ['nullable', 'string', Rule::in(self::LISTING_CONDITIONS)],
             'location'    => 'nullable|string|max:160',
+        ], [
+            'title.max' => 'Title must be '.ListingTitle::MAX_LENGTH.' characters or less.',
         ]);
 
         $payload = array_filter([
@@ -634,6 +640,21 @@ class ListingController extends Controller
         }
 
         return $listing;
+    }
+
+    private static function listingTitleRule(): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail): void {
+            $title = is_string($value) ? $value : null;
+            if (! ListingTitle::meetsMinimumLength($title)) {
+                $fail(ListingTitle::MIN_LENGTH_MESSAGE);
+
+                return;
+            }
+            if (! ListingTitle::isMeaningful($title)) {
+                $fail(ListingTitle::MEANINGFUL_MESSAGE);
+            }
+        };
     }
 
     private function resolveCommunityId(Request $request, $user): int

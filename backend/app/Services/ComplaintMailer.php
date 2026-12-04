@@ -233,6 +233,7 @@ class ComplaintMailer
             return ['sent' => false, 'error' => 'This staff member has no email address.'];
         }
         $skills = json_decode((string) ($staff->specializations ?? '[]'), true) ?: [];
+        $custom = isset($staff->custom_specialization) ? trim((string) $staff->custom_specialization) : '';
         $link = AppUrls::appBase().'/staff-invite?token='.$token;
         $contextKey = 'staff:'.$staff->id.':invite:'.$token;
         $expires = Carbon::parse($staff->invitation_expires_at)->timezone((string) config('app.timezone'))->format('M j, Y');
@@ -249,7 +250,7 @@ class ComplaintMailer
             'details' => [
                 ['label' => 'Name', 'value' => (string) $staff->name],
                 ['label' => 'Community', 'value' => $communityName],
-                ['label' => 'Specialization', 'value' => app(CommunityStaffService::class)->skillLabel($skills)],
+                ['label' => 'Specialization', 'value' => app(CommunityStaffService::class)->skillLabel($skills, $custom !== '' ? $custom : null)],
                 ['label' => 'Role', 'value' => 'Maintenance staff'],
             ],
             'ctaLabel' => 'Accept invitation',

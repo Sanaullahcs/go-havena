@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Plus, SlidersHorizontal, Wrench, X } from "lucide-react";
+import { ListFilter, Plus, Wrench, X } from "lucide-react";
 import { AdminActionsMenu, type AdminMenuAction } from "@/components/admin/admin-actions-menu";
 import { StaffFormModal } from "@/components/admin/staff-form-modal";
 import { ADMIN_INTERACTIVE_ROW_CLASS, AdminBadge, DataTable, StatTile } from "@/components/admin/ui";
@@ -45,6 +45,16 @@ function activeStaffFilterCount(value: StaffFilterValue) {
   return [value.specialization !== "all", value.status !== "all", value.availability !== "all"].filter(Boolean).length;
 }
 
+function staffRowsSignature(rows: StaffMember[]) {
+  return rows
+    .map((row) => [row.id, row.invitation, row.status, row.availability, row.open_complaints, row.delivery_error ?? "", row.name, row.specialization_label].join(":"))
+    .join("|");
+}
+
+/** Module-scoped request sequencing — avoids react-hooks/refs lint on render-time handler wiring. */
+let staffLoadRequestId = 0;
+let staffLoadSignature = "";
+
 function StaffFiltersButton({
   value,
   onApply,
@@ -59,20 +69,14 @@ function StaffFiltersButton({
   const { style } = useAnchoredPopover(open, anchorRef, {
     popoverRef: panelRef,
     width: 320,
-    align: "left",
+    align: "right",
     gap: 8,
     maxHeight: 460,
     constrainToViewport: true,
     preferBelow: true,
   });
   const count = activeStaffFilterCount(value);
-  const valueRef = useRef(value);
-  valueRef.current = value;
   const specializationOptions = [{ value: "all", label: "All specializations" }, ...STAFF_SKILLS.map(([skillValue, label]) => ({ value: skillValue, label }))];
-
-  useEffect(() => {
-    if (open) setDraft(valueRef.current);
-  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -108,15 +112,21 @@ function StaffFiltersButton({
         type="button"
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => setOpen((current) => !current)}
-        className={`inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border bg-white px-3 text-[12.5px] font-semibold text-[#0A2A43] shadow-sm transition hover:border-[#14B8A6] ${
-          open || count > 0 ? "border-[#14B8A6]" : "border-[#0A2A43]/15"
-        }`}
+        onClick={() => {
+          if (!open) setDraft(value);
+          setOpen((current) => !current);
+        }}
+        className={[
+          "inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border bg-white px-3 text-[12.5px] font-semibold transition",
+          open || count > 0
+            ? "border-[#1B4F8A]/30 text-[#1B4F8A] shadow-sm"
+            : "border-slate-200 text-slate-600 hover:border-slate-300 hover:bg-slate-50",
+        ].join(" ")}
       >
-        <SlidersHorizontal className="h-3.5 w-3.5 text-[#0D9488]" aria-hidden />
-        Filters
+        <ListFilter className="h-3.5 w-3.5" strokeWidth={2.25} aria-hidden />
+        Filter
         {count > 0 ? (
-          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#0A2A43] px-1 text-[10px] font-bold leading-none text-white">{count}</span>
+          <span className="ml-0.5 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#1B4F8A] px-1 text-[10px] font-bold leading-none text-white">{count}</span>
         ) : null}
       </button>
       {open ? createPortal(
@@ -220,30 +230,26 @@ export default function StaffPage() {
   const [viewing, setViewing] = useState<StaffMember | null>(null);
   const [details, setDetails] = useState<StaffMember | null>(null);
   const [open, setOpen] = useState(false);
-  const loadRequest = useRef(0);
-  const signatureRef = useRef("");
 
   const load = useCallback(async (silent = false) => {
-    const requestId = ++loadRequest.current;
+    const requestId = ++staffLoadRequestId;
     if (!silent) setLoading(true);
     try {
       const next = await fetchStaff({ search, specialization: skill, status, availability });
-      if (requestId !== loadRequest.current) return;
-      const signature = next
-        .map((row) => [row.id, row.invitation, row.status, row.availability, row.open_complaints, row.delivery_error ?? "", row.name, row.specialization_label].join(":"))
-        .join("|");
-      if (silent && signature === signatureRef.current) return;
-      signatureRef.current = signature;
+      if (requestId !== staffLoadRequestId) return;
+      const signature = staffRowsSignature(next);
+      if (silent && signature === staffLoadSignature) return;
+      staffLoadSignature = signature;
       setRows(next);
     } catch (err) {
-      if (!silent && requestId === loadRequest.current) toastError(apiError(err));
+      if (!silent && requestId === staffLoadRequestId) toastError(apiError(err));
     } finally {
-      if (!silent && requestId === loadRequest.current) setLoading(false);
+      if (!silent && requestId === staffLoadRequestId) setLoading(false);
     }
   }, [search, skill, status, availability]);
 
   useEffect(() => {
-    signatureRef.current = "";
+    staffLoadSignature = "";
     const handle = window.setTimeout(() => { void load(false); }, search ? 200 : 0);
     return () => window.clearTimeout(handle);
   }, [load, search]);
@@ -387,7 +393,7 @@ export default function StaffPage() {
         loading={loading}
         isEmpty={!loading && rows.length === 0}
         empty="No staff members yet."
-        beforeSearch={
+        toolbar={
           <StaffFiltersButton
             value={{ specialization: skill, status, availability }}
             onApply={(next) => {

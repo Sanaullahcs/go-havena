@@ -1360,13 +1360,14 @@ class ComplaintService
 
         return $rows->map(function ($row) use ($match, $staff) {
             $skills = json_decode((string) $row->specializations, true) ?: [];
+            $custom = isset($row->custom_specialization) ? trim((string) $row->custom_specialization) : '';
             $matched = $match && in_array($match, $skills, true);
 
             return [
                 'id' => (int) $row->user_id,
                 'staff_id' => (int) $row->id,
                 'name' => $row->name,
-                'label' => $row->name.' · '.$staff->skillLabel($skills),
+                'label' => $row->name.' · '.$staff->skillLabel($skills, $custom !== '' ? $custom : null),
                 'specializations' => $skills,
                 'matched' => $matched,
                 'activated' => true,
@@ -1572,8 +1573,9 @@ class ComplaintService
             return null;
         }
         $skills = json_decode((string) $row->specializations, true) ?: [];
+        $custom = isset($row->custom_specialization) ? trim((string) $row->custom_specialization) : '';
 
-        return $row->name.' · '.app(CommunityStaffService::class)->skillLabel($skills);
+        return $row->name.' · '.app(CommunityStaffService::class)->skillLabel($skills, $custom !== '' ? $custom : null);
     }
 
     public function markRead(User $user, int $id): array

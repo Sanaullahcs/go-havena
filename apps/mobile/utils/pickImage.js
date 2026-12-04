@@ -1,9 +1,11 @@
-import { Alert, Platform } from "react-native";
+import { Alert, AppState, Linking, Platform } from "react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
 import { promptImageSourceAsync } from "../providers/image-source-picker-provider";
 import { getLocalAssetByteSize, persistUploadAsset } from "./upload-form-data";
 import { resolveLibraryPicker } from "./gallery-image-options";
+import { partitionUploadImagesAsync } from "./supported-image-format";
+import { buildLibraryPermissionDialogOptions } from "./photo-library-permission";
 import i18n from "../i18n";
 import { prepareNativeLocaleForSystemUI } from "./native-app-locale";
 
@@ -106,17 +108,109 @@ export function promptImageSource(options = {}) {
   return promptImageSourceAsync(options);
 }
 
-async function ensureLibraryPermission(showError) {
-  const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
-  if (status !== "granted") {
-    await notifyError(
-      showError,
-      i18n.t("imagePicker.permissionRequired"),
-      i18n.t("imagePicker.allowLibrary"),
-    );
+function isPermissionGranted(permission) {
+  return Boolean(permission?.granted) || permission?.status === "granted";
+}
+
+async function openAppSettings() {
+  try {
+    await Linking.openSettings();
+  } catch {
+    await Linking.openURL("app-settings:");
+  }
+}
+
+function waitForReturnToApp({ timeoutMs = 120000 } = {}) {
+  return new Promise((resolve) => {
+    let leftApp = AppState.currentState !== "active";
+    let settled = false;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      subscription.remove();
+      resolve();
+    };
+
+    const timer = setTimeout(finish, timeoutMs);
+    const subscription = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "inactive" || nextState === "background") {
+        leftApp = true;
+        return;
+      }
+      if (nextState === "active" && leftApp) {
+        finish();
+      }
+    });
+  });
+}
+
+async function recheckLibraryPermissionAfterSettings() {
+  const wait = waitForReturnToApp();
+  await openAppSettings();
+  await wait;
+  // Permission updates can lag briefly after returning from Settings.
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    const permission = await ImagePicker.getMediaLibraryPermissionsAsync();
+    if (isPermissionGranted(permission)) return true;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+  return false;
+}
+
+async function promptLibraryPermissionDenied(options = {}) {
+  const { showDialog, canAskAgain } = options;
+  const dialogOptions = buildLibraryPermissionDialogOptions({
+    title: i18n.t("imagePicker.photoAccessRequired"),
+    message: i18n.t("imagePicker.allowLibrary"),
+    canAskAgain,
+    cancelLabel: i18n.t("common.cancel"),
+    okLabel: i18n.t("common.ok"),
+    openSettingsLabel: i18n.t("common.openSettings"),
+  });
+
+  if (typeof showDialog === "function") {
+    const choice = await showDialog(dialogOptions);
+    if (choice === "settings") {
+      return recheckLibraryPermissionAfterSettings();
+    }
     return false;
   }
-  return true;
+
+  return new Promise((resolve) => {
+    Alert.alert(
+      dialogOptions.title,
+      dialogOptions.message,
+      dialogOptions.actions.map((action) => ({
+        text: action.label,
+        style: action.key === "cancel" ? "cancel" : "default",
+        onPress: () => {
+          if (action.key === "settings") {
+            void recheckLibraryPermissionAfterSettings().then(resolve);
+            return;
+          }
+          resolve(false);
+        },
+      })),
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+}
+
+async function ensureLibraryPermission({ showDialog } = {}) {
+  let permission = await ImagePicker.getMediaLibraryPermissionsAsync();
+  if (isPermissionGranted(permission)) return true;
+
+  if (permission?.canAskAgain !== false) {
+    permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (isPermissionGranted(permission)) return true;
+  }
+
+  return promptLibraryPermissionDenied({
+    showDialog,
+    canAskAgain: permission?.canAskAgain,
+  });
 }
 
 async function ensureCameraPermission(showError) {
@@ -264,6 +358,7 @@ export async function pickImageFile(onSuccess, options = {}) {
  * @param {Function} [onSuccess]
  * @param {{
  *   showError?: (title: string, message: string) => void | Promise<void>,
+ *   showDialog?: (options: object) => Promise<string>,
  *   allowCamera?: boolean,
  *   allowFile?: boolean,
  *   documentPick?: boolean,
@@ -281,6 +376,7 @@ export async function pickImageFile(onSuccess, options = {}) {
 export const pickImage = async (onSuccess, options = {}) => {
   const {
     showError,
+    showDialog,
     allowCamera = false,
     allowFile = false,
     documentPick = false,
@@ -337,7 +433,7 @@ export const pickImage = async (onSuccess, options = {}) => {
       }
     }
 
-    const allowed = await ensureLibraryPermission(showError);
+    const allowed = await ensureLibraryPermission({ showDialog });
     if (!allowed) return null;
 
     await syncLocaleBeforeNativePicker();
@@ -378,10 +474,15 @@ export const pickImage = async (onSuccess, options = {}) => {
 /**
  * Pick up to `max - currentCount` images from the library in one session.
  * @param {(assets: import('expo-image-picker').ImagePickerAsset[]) => void} [onSuccess]
- * @param {{ showError?: (title: string, message: string) => void | Promise<void>, max?: number, currentCount?: number }} [options]
+ * @param {{
+ *   showError?: (title: string, message: string) => void | Promise<void>,
+ *   showDialog?: (options: object) => Promise<string>,
+ *   max?: number,
+ *   currentCount?: number,
+ * }} [options]
  */
 export async function pickImages(onSuccess, options = {}) {
-  const { showError, max = 6, currentCount = 0 } = options;
+  const { showError, showDialog, max = 6, currentCount = 0 } = options;
   const remaining = max - currentCount;
 
   if (remaining <= 0) {
@@ -394,7 +495,7 @@ export async function pickImages(onSuccess, options = {}) {
   }
 
   try {
-    const allowed = await ensureLibraryPermission(showError);
+    const allowed = await ensureLibraryPermission({ showDialog });
     if (!allowed) return [];
 
     await syncLocaleBeforeNativePicker();
@@ -407,9 +508,21 @@ export async function pickImages(onSuccess, options = {}) {
     });
 
     if (!result.canceled && result.assets?.length) {
-      const assets = result.assets.slice(0, remaining);
-      onSuccess?.(assets);
-      return assets;
+      const selected = result.assets.slice(0, remaining);
+      const { supported, rejected } = await partitionUploadImagesAsync(selected);
+
+      if (rejected.length) {
+        await notifyError(
+          showError,
+          i18n.t("imagePicker.unsupportedImageFormat"),
+          i18n.t("imagePicker.unsupportedImageFormatMessage"),
+        );
+      }
+
+      if (supported.length) {
+        onSuccess?.(supported);
+      }
+      return supported;
     }
 
     return [];

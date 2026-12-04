@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { MarketplaceType } from "../../../constants/marketplace-type";
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform } from "react-native";
 import LocaleTextInput from "../../../components/ui/locale-text-input";
 import { useTranslation } from "react-i18next";
 import { Fonts } from "../../../constants/font";
@@ -27,7 +27,12 @@ import {
   ITEM_CATEGORY_SUGGESTIONS,
   SERVICE_CATEGORY_SUGGESTIONS,
 } from "../../../constants/listing-categories";
-import { hasFieldErrors, LIMITS, validateListingForm } from "../../../utils/form-validation";
+import {
+  applyCharacterLimit,
+  hasFieldErrors,
+  LIMITS,
+  validateListingForm,
+} from "../../../utils/form-validation";
 import { useTouchedFieldErrors } from "../../../hooks/use-touched-field-errors";
 import ListingTypePicker from "../../../components/marketplace/listing-type-picker";
 import { MarketplaceTheme as M } from "../../../constants/marketplace-theme";
@@ -35,17 +40,64 @@ import CrispImage from "../../../components/ui/crisp-image";
 
 const MAX_PHOTOS = MAX_LISTING_PHOTOS;
 
+/**
+ * Plain objects — not StyleSheet. The text-metrics patch injects lineHeight into
+ * StyleSheet.create text styles, which shifts single-line TextInput placeholder
+ * and typed text below vertical center on iOS (and can skew Android).
+ */
+const listingFieldInput = {
+  marginTop: 8,
+  height: 44,
+  borderRadius: 10,
+  backgroundColor: "#F9FAFB",
+  borderWidth: 1,
+  borderColor: "#EEF2F6",
+  paddingHorizontal: 14,
+  paddingTop: 0,
+  paddingBottom: 0,
+  fontFamily: Fonts.regular,
+  fontSize: MarketplaceType.body,
+  color: "#111827",
+  ...(Platform.OS === "android"
+    ? { includeFontPadding: false, textAlignVertical: "center" }
+    : null),
+};
+
+/** Multiline description stays top-aligned with consistent vertical padding. */
+const listingTextArea = {
+  marginTop: 8,
+  minHeight: 110,
+  borderRadius: 10,
+  backgroundColor: "#F9FAFB",
+  borderWidth: 1,
+  borderColor: "#EEF2F6",
+  paddingHorizontal: 14,
+  paddingTop: 12,
+  paddingBottom: 12,
+  fontFamily: Fonts.regular,
+  fontSize: MarketplaceType.body,
+  color: "#111827",
+  textAlignVertical: "top",
+  ...(Platform.OS === "android" ? { includeFontPadding: false } : null),
+};
+
 export default function CreateListingScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const { editId, type: typeParam } = useLocalSearchParams();
   const listingId = editId ? String(editId) : null;
   const isEditing = Boolean(listingId);
+  const typeParamKey = String(Array.isArray(typeParam) ? typeParam[0] ?? "" : typeParam ?? "");
+  const listingTypeFromParam = useMemo(() => {
+    const nextType = typeParamKey.toLowerCase();
+    if (nextType === "service" || nextType === "item") return nextType;
+    return "item";
+  }, [typeParamKey]);
 
   const { submitting, run } = useSubmitLock();
-  const { runAction, showFailure, showSuccess } = useApiAction();
+  const { dialog, runAction, showFailure, showSuccess } = useApiAction();
   const [loadingExisting, setLoadingExisting] = useState(isEditing);
-  const [listingType, setListingType] = useState("item");
+  const [listingType, setListingType] = useState(listingTypeFromParam);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
@@ -66,6 +118,14 @@ export default function CreateListingScreen() {
   );
 
   const canPost = useMemo(() => !hasFieldErrors(liveErrors), [liveErrors]);
+
+  // Keep create-mode type in sync with the route param without an effect (avoids
+  // react-hooks/set-state-in-effect). Edit mode still loads type from the API below.
+  const [prevTypeParamKey, setPrevTypeParamKey] = useState(typeParamKey);
+  if (!listingId && typeParamKey !== prevTypeParamKey) {
+    setPrevTypeParamKey(typeParamKey);
+    setListingType(listingTypeFromParam);
+  }
 
   useEffect(() => {
     if (!listingId) return;
@@ -108,14 +168,6 @@ export default function CreateListingScreen() {
     };
   }, [listingId, router, showFailure]);
 
-  useEffect(() => {
-    if (listingId) return;
-    const nextType = String(typeParam ?? "").toLowerCase();
-    if (nextType === "service" || nextType === "item") {
-      setListingType(nextType);
-    }
-  }, [listingId, typeParam]);
-
   const isService = listingType === "service";
   const categorySuggestions = isService
     ? SERVICE_CATEGORY_SUGGESTIONS
@@ -131,7 +183,10 @@ export default function CreateListingScreen() {
         setPhotos((prev) => [...prev, ...assets].slice(0, MAX_PHOTOS));
       },
       {
-        showError: (title, m) => showFailure(title, { message: m }),
+        // Show the picker dialog directly so unsupported-format copy is not
+        // reshaped by API error helpers (title/message must match the UX request).
+        showError: (title, message) => dialog.showError(title, message),
+        showDialog: (options) => dialog.showDialog(options),
         max: MAX_PHOTOS,
         currentCount: photos.length,
       },
@@ -316,15 +371,19 @@ export default function CreateListingScreen() {
         <LocaleTextInput
           value={title}
           onChangeText={(v) => {
-            setTitle(v);
+            const next = applyCharacterLimit(title, v, LIMITS.listingTitle);
+            setTitle(next);
             clearError("title");
+            // Show title errors as soon as a value is entered (not only on blur),
+            // so short/invalid titles surface the red border + message immediately.
+            if (String(next).length > 0) touch("title");
           }}
           onBlur={() => touch("title")}
           placeholder={
             isService ? "e.g. Lawn mowing & yard cleanup" : "e.g. Vintage dining table"
           }
           placeholderTextColor="#99A1AF"
-          style={[styles.input, showError("title", liveErrors) && styles.inputError]}
+          style={[listingFieldInput, showError("title", liveErrors) && styles.inputError]}
           maxLength={LIMITS.listingTitle}
         />
         {showError("title", liveErrors) ? (
@@ -347,7 +406,7 @@ export default function CreateListingScreen() {
               : t("marketplace.descriptionPlaceholderItem")
           }
           placeholderTextColor="#99A1AF"
-          style={[styles.textArea, showError("description", liveErrors) && styles.inputError]}
+          style={[listingTextArea, showError("description", liveErrors) && styles.inputError]}
           multiline
           textAlignVertical="top"
         />
@@ -368,7 +427,7 @@ export default function CreateListingScreen() {
           onBlur={() => touch("price")}
           placeholder={isService ? "25.00" : "0.00"}
           placeholderTextColor="#99A1AF"
-          style={[styles.input, showError("price", liveErrors) && styles.inputError]}
+          style={[listingFieldInput, showError("price", liveErrors) && styles.inputError]}
           keyboardType="decimal-pad"
         />
         {showError("price", liveErrors) ? (
@@ -387,7 +446,7 @@ export default function CreateListingScreen() {
           onBlur={() => touch("category")}
           placeholder={isService ? "e.g. Cleaning, Tutoring" : "e.g. Furniture, Electronics"}
           placeholderTextColor="#99A1AF"
-          style={[styles.input, showError("category", liveErrors) && styles.inputError]}
+          style={[listingFieldInput, showError("category", liveErrors) && styles.inputError]}
           maxLength={LIMITS.listingCategory}
         />
         {showError("category", liveErrors) ? (
@@ -461,7 +520,7 @@ export default function CreateListingScreen() {
               : "e.g. Building A lobby"
           }
           placeholderTextColor="#99A1AF"
-          style={[styles.input, showError("location", liveErrors) && styles.inputError]}
+          style={[listingFieldInput, showError("location", liveErrors) && styles.inputError]}
           maxLength={LIMITS.listingLocation}
         />
         {showError("location", liveErrors) ? (
@@ -594,32 +653,6 @@ const styles = StyleSheet.create({
     fontSize: MarketplaceType.caption,
     color: "#6A7282",
     fontWeight: "500",
-  },
-  input: {
-    marginTop: 8,
-    height: 44,
-    borderRadius: 10,
-    backgroundColor: "#F9FAFB",
-    borderWidth: 1,
-    borderColor: "#EEF2F6",
-    paddingHorizontal: 14,
-    fontFamily: Fonts.regular,
-    fontSize: MarketplaceType.body,
-    color: "#111827",
-  },
-  textArea: {
-    marginTop: 8,
-    minHeight: 110,
-    borderRadius: 10,
-    backgroundColor: "#F9FAFB",
-    borderWidth: 1,
-    borderColor: "#EEF2F6",
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 12,
-    fontFamily: Fonts.regular,
-    fontSize: MarketplaceType.body,
-    color: "#111827",
   },
   chipRow: {
     marginTop: 10,

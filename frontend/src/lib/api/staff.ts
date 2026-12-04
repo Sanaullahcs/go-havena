@@ -10,6 +10,7 @@ export type StaffMember = {
   status: "active" | "inactive";
   availability: "available" | "unavailable";
   specializations: string[];
+  custom_specialization: string | null;
   specialization_label: string;
   invitation: "accepted" | "pending" | "expired" | "inactive";
   delivery_error?: string | null;
@@ -34,6 +35,9 @@ export const STAFF_SKILLS = [
   ["cleaning", "Cleaning"],
   ["lift_maintenance", "Lift Maintenance"],
   ["parking_maintenance", "Parking Maintenance"],
+  ["painting", "Painting"],
+  ["carpentry", "Carpentry"],
+  ["ac_maintenance", "AC Maintenance"],
   ["general_maintenance", "General Maintenance"],
   ["other", "Other"],
 ] as const;
@@ -105,6 +109,7 @@ export async function createStaff(payload: {
   user_id?: number;
   staff_type: "internal" | "external";
   specializations: string[];
+  custom_specialization?: string | null;
 }): Promise<{ member: StaffMember; message: string }> {
   const res = await api.post("/v1/admin/staff", payload);
   return {
@@ -120,6 +125,7 @@ export async function updateStaff(id: number, payload: Partial<{
   status: "active" | "inactive";
   availability: "available" | "unavailable";
   specializations: string[];
+  custom_specialization: string | null;
 }>): Promise<StaffMember> {
   const res = await api.post(`/v1/admin/staff/${id}`, payload);
   return res.data.data as StaffMember;

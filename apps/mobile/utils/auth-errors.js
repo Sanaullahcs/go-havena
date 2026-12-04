@@ -247,14 +247,29 @@ export async function showNetworkErrorDialog(dialog) {
   });
 }
 
+function isUnsupportedImageFormatError(error) {
+  if (!error) return false;
+  if (error.code === "UNSUPPORTED_IMAGE_FORMAT") return true;
+  const candidates = [
+    error.message,
+    error.errors?.image?.[0],
+    error.errors?.images?.[0],
+  ];
+  return candidates.some((value) => /must be an image/i.test(String(value ?? "")));
+}
+
 export async function showApiFailure(dialog, title, error, field) {
   if (isNetworkLikeError(error)) {
     await showNetworkErrorDialog(dialog);
     return;
   }
   const permissionTitle = guestPermissionDialogTitle(error, error?.feature);
-  await dialog.showError(
-    permissionTitle ?? title,
-    getApiErrorMessage(error, field),
-  );
+  const dialogTitle =
+    (typeof error?.dialogTitle === "string" && error.dialogTitle.trim()) ||
+    permissionTitle ||
+    (isUnsupportedImageFormatError(error)
+      ? i18n.t("imagePicker.unsupportedImageFormat")
+      : null) ||
+    title;
+  await dialog.showError(dialogTitle, getApiErrorMessage(error, field));
 }

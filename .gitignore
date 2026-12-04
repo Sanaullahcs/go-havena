@@ -112,3 +112,26 @@ Thumbs.db
 # Local research / bulk data exports
 arizona-*.csv
 *.csv
+
+# Local QA, logs, runtime files, and browser profiles
+.tmp/
+.dev-pids/
+*.log
+*.pid
+apps/mobile/.tmp/
+apps/mobile/.tmp-*
+backend/.tmp-*
+chrome-profile/
+chrome-cdp-profile*/
+**/Cookies
+**/Cookies-journal
+**/Login Data
+**/Login Data-journal
+**/Web Data
+**/Web Data-journal
+**/Session Storage/
+**/Local Storage/
+**/Service Worker/
+**/GPUCache/
+**/Code Cache/
+/notice-edit-button-ios.png

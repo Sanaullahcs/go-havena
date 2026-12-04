@@ -29,6 +29,7 @@ const ICONS = {
   info: { name: "information-circle", color: "#1B4F8A", bg: "#D1FAF5" },
   confirm: { name: "help-circle", color: "#1B4F8A", bg: "#D1FAF5" },
   marketplace: { name: "storefront-outline", color: "#1B4F8A", bg: "#D1FAF5" },
+  photos: { name: "images-outline", color: "#1B4F8A", bg: "#EFF6FF" },
 };
 
 function MetaRow({ label, value, tone = "default" }) {

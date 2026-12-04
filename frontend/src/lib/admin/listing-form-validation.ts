@@ -1,16 +1,70 @@
 import type { FieldErrors } from "@/lib/admin/form-validation-utils";
 
-const LIMITS = {
+export const LIMITS = {
   listingTitle: 200,
+  listingTitleMin: 3,
   listingCategory: 60,
   listingLocation: 160,
 };
+
+const TITLE_MIN_LENGTH_MESSAGE = "Title must contain at least 3 characters.";
+const TITLE_MEANINGFUL_MESSAGE = "Please enter a valid and meaningful listing title.";
 
 function requiredText(value: string, label: string, max?: number): string | null {
   const trimmed = value.trim();
   if (!trimmed) return `${label} is required.`;
   if (max != null && trimmed.length > max) return `${label} must be ${max} characters or less.`;
   return null;
+}
+
+/** Keep in sync with backend ListingTitle and mobile isMeaningfulListingTitle. */
+export function isMeaningfulListingTitle(raw: string): boolean {
+  const title = String(raw ?? "").trim();
+  if (!title) return false;
+
+  const allowedPunct = new Set([
+    "'",
+    '"',
+    "‘",
+    "’",
+    "“",
+    "”",
+    ".",
+    ",",
+    "(",
+    ")",
+    "/",
+    "\\",
+    "-",
+    "&",
+    "+",
+    ":",
+    "#",
+    "°",
+    "%",
+    "×",
+  ]);
+
+  let letters = 0;
+  let digits = 0;
+  let noise = 0;
+  let total = 0;
+
+  for (const ch of title) {
+    if (/\s/u.test(ch)) continue;
+    total += 1;
+    if (/\p{L}/u.test(ch)) letters += 1;
+    else if (/\p{N}/u.test(ch)) digits += 1;
+    else if (!allowedPunct.has(ch)) noise += 1;
+  }
+
+  if (total === 0 || letters < 1) return false;
+
+  const alnum = letters + digits;
+  if (alnum / total < 0.5) return false;
+  if (noise > letters) return false;
+
+  return true;
 }
 
 export type ListingFormLike = {
@@ -29,8 +83,20 @@ export function validateListingForm(
 ): FieldErrors {
   const errors: FieldErrors = {};
 
-  const titleErr = requiredText(form.title, "Title", LIMITS.listingTitle);
-  if (titleErr) errors.title = titleErr;
+  const titleRaw = String(form.title ?? "");
+  const titleTrimmed = titleRaw.trim();
+  if (!titleTrimmed) {
+    errors.title = "Title is required.";
+  } else if (titleTrimmed.length < LIMITS.listingTitleMin) {
+    errors.title = TITLE_MIN_LENGTH_MESSAGE;
+  } else if (
+    titleRaw.length > LIMITS.listingTitle
+    || titleTrimmed.length > LIMITS.listingTitle
+  ) {
+    errors.title = `Title must be ${LIMITS.listingTitle} characters or less.`;
+  } else if (!isMeaningfulListingTitle(form.title)) {
+    errors.title = TITLE_MEANINGFUL_MESSAGE;
+  }
 
   const descErr = requiredText(form.description, "Description");
   if (descErr) errors.description = descErr;

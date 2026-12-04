@@ -17,6 +17,9 @@ class CommunityStaffService
         'cleaning',
         'lift_maintenance',
         'parking_maintenance',
+        'painting',
+        'carpentry',
+        'ac_maintenance',
         'general_maintenance',
         'other',
     ];
@@ -310,6 +313,7 @@ class CommunityStaffService
                 'status' => 'active',
                 'availability' => 'available',
                 'specializations' => json_encode($data['specializations']),
+                'custom_specialization' => $data['custom_specialization'],
                 'invitation_token' => $token,
                 'invitation_expires_at' => now()->addDays(7),
                 'invited_at' => now(),
@@ -339,6 +343,12 @@ class CommunityStaffService
         }
         if (array_key_exists('specializations', $input)) {
             $updates['specializations'] = json_encode($data['specializations']);
+            $updates['custom_specialization'] = $data['custom_specialization'];
+        } elseif (array_key_exists('custom_specialization', $input)) {
+            $existingSkills = json_decode((string) ($staff->specializations ?? '[]'), true) ?: [];
+            $updates['custom_specialization'] = in_array('other', $existingSkills, true)
+                ? $data['custom_specialization']
+                : null;
         }
         if (array_key_exists('status', $updates) && ! $staff->activated_at) {
             abort(422, 'This invitation has not been accepted yet.');
@@ -482,6 +492,7 @@ class CommunityStaffService
                 'community_staff.status',
                 'community_staff.invitation_expires_at',
                 'community_staff.specializations',
+                'community_staff.custom_specialization',
                 'communities.id as community_id',
                 'communities.name as community_name',
             ])
@@ -494,12 +505,13 @@ class CommunityStaffService
                 }
                 $expired = $row->invitation_expires_at && now()->greaterThan($row->invitation_expires_at);
                 $skills = json_decode((string) ($row->specializations ?? '[]'), true) ?: [];
+                $custom = isset($row->custom_specialization) ? trim((string) $row->custom_specialization) : '';
 
                 return [
                     'id' => (int) $row->id,
                     'community_id' => (int) $row->community_id,
                     'community_name' => $row->community_name,
-                    'role_label' => 'Maintenance staff · '.$this->skillLabel($skills),
+                    'role_label' => 'Maintenance staff · '.$this->skillLabel($skills, $custom !== '' ? $custom : null),
                     'status' => $row->status !== 'active' ? 'inactive' : ($expired ? 'expired' : 'pending'),
                     'expires_at' => $row->invitation_expires_at,
                 ];
@@ -558,6 +570,7 @@ class CommunityStaffService
                 'communities.name',
                 'community_staff.staff_type',
                 'community_staff.specializations',
+                'community_staff.custom_specialization',
             ]);
 
         $pending = DB::table('community_staff')
@@ -574,13 +587,15 @@ class CommunityStaffService
             'pending' => $pending,
             'communities' => $rows->map(function ($row) {
                 $skills = json_decode((string) $row->specializations, true) ?: [];
+                $custom = isset($row->custom_specialization) ? trim((string) $row->custom_specialization) : '';
 
                 return [
                     'id' => (int) $row->id,
                     'name' => $row->name,
                     'staff_type' => $row->staff_type,
                     'specializations' => $skills,
-                    'specialization_label' => $this->skillLabel($skills),
+                    'custom_specialization' => $custom !== '' ? $custom : null,
+                    'specialization_label' => $this->skillLabel($skills, $custom !== '' ? $custom : null),
                 ];
             })->all(),
         ];
@@ -604,7 +619,8 @@ class CommunityStaffService
         }
 
         $skills = json_decode((string) ($staff->specializations ?? '[]'), true) ?: [];
-        $roleLabel = $this->skillLabel($skills);
+        $custom = isset($staff->custom_specialization) ? trim((string) $staff->custom_specialization) : '';
+        $roleLabel = $this->skillLabel($skills, $custom !== '' ? $custom : null);
 
         NotificationService::send(
             $userId,
@@ -702,6 +718,8 @@ class CommunityStaffService
     private function present(object $row, int $openCount): array
     {
         $skills = json_decode((string) $row->specializations, true) ?: [];
+        $custom = isset($row->custom_specialization) ? trim((string) $row->custom_specialization) : '';
+        $customSpecialization = $custom !== '' ? $custom : null;
 
         return [
             'id' => (int) $row->id,
@@ -713,7 +731,8 @@ class CommunityStaffService
             'status' => $row->status,
             'availability' => $row->availability,
             'specializations' => $skills,
-            'specialization_label' => $this->skillLabel($skills),
+            'custom_specialization' => $customSpecialization,
+            'specialization_label' => $this->skillLabel($skills, $customSpecialization),
             'invitation' => $this->invitationState($row),
             'delivery_error' => $row->invitation_delivery_error ?? null,
             'activated_at' => $row->activated_at,
@@ -722,9 +741,16 @@ class CommunityStaffService
     }
 
     /** @param  list<string>  $skills */
-    public function skillLabel(array $skills): string
+    public function skillLabel(array $skills, ?string $customSpecialization = null): string
     {
-        $labels = array_map(fn ($skill) => self::label($skill), $skills);
+        $custom = trim((string) $customSpecialization);
+        $labels = array_map(function ($skill) use ($custom) {
+            if ($skill === 'other' && $custom !== '') {
+                return $custom;
+            }
+
+            return self::label((string) $skill);
+        }, $skills);
 
         return $labels === [] ? 'General' : implode(', ', $labels);
     }
@@ -734,7 +760,10 @@ class CommunityStaffService
         return match ($skill) {
             'lift_maintenance' => 'Lift Maintenance',
             'parking_maintenance' => 'Parking Maintenance',
+            'ac_maintenance' => 'AC Maintenance',
             'general_maintenance' => 'General Maintenance',
+            'painting' => 'Painting',
+            'carpentry' => 'Carpentry',
             default => ucfirst($skill),
         };
     }
@@ -770,6 +799,9 @@ class CommunityStaffService
         $phone = trim((string) ($input['phone'] ?? ''));
         $type = (string) ($input['staff_type'] ?? '');
         $skills = array_values(array_unique(array_filter((array) ($input['specializations'] ?? []))));
+        $customSpecialization = array_key_exists('custom_specialization', $input)
+            ? trim((string) ($input['custom_specialization'] ?? ''))
+            : null;
         $errors = [];
         if ($creating || array_key_exists('name', $input)) {
             $nameError = self::staffNameError($name);
@@ -804,6 +836,19 @@ class CommunityStaffService
                 $errors['specializations'] = 'Choose at least one specialization.';
             }
         }
+        $requiresCustom = in_array('other', $skills, true);
+        if ($creating || array_key_exists('specializations', $input) || array_key_exists('custom_specialization', $input)) {
+            if ($requiresCustom) {
+                $customValue = $customSpecialization ?? '';
+                if ($customValue === '') {
+                    $errors['custom_specialization'] = 'Enter a custom specialization.';
+                } elseif (mb_strlen($customValue) > 80) {
+                    $errors['custom_specialization'] = 'Custom specialization cannot exceed 80 characters.';
+                }
+            } else {
+                $customSpecialization = '';
+            }
+        }
         if (isset($input['status']) && ! in_array($input['status'], ['active', 'inactive'], true)) {
             $errors['status'] = 'Choose active or inactive.';
         }
@@ -820,6 +865,9 @@ class CommunityStaffService
             'phone' => $phone !== '' ? $phone : null,
             'staff_type' => $type,
             'specializations' => $skills,
+            'custom_specialization' => $requiresCustom && $customSpecialization !== null && $customSpecialization !== ''
+                ? $customSpecialization
+                : null,
             'status' => $input['status'] ?? null,
             'availability' => $input['availability'] ?? null,
         ];

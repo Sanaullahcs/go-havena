@@ -9,8 +9,9 @@ import { MAX_LISTING_PHOTOS, uploadListingImage } from "@/lib/api/listings";
 import { apiError } from "@/lib/api/client";
 import { toastError } from "@/lib/alert";
 import { useTouchedFieldErrors } from "@/hooks/use-touched-field-errors";
-import { validateListingForm } from "@/lib/admin/listing-form-validation";
+import { LIMITS, validateListingForm } from "@/lib/admin/listing-form-validation";
 import { hasFieldErrors, inputClass } from "@/lib/admin/form-validation-utils";
+import { applyCharacterLimit } from "@/lib/admin/community-admin-field-limits";
 
 const MAX_PHOTOS = MAX_LISTING_PHOTOS;
 
@@ -331,10 +332,13 @@ export default function MarketplaceFormModal({
               </label>
               <ClearableInput
                 value={form.title}
-                onChange={(e) => set("title", e.target.value)}
+                onChange={(e) =>
+                  set("title", applyCharacterLimit(form.title, e.target.value, LIMITS.listingTitle))
+                }
                 onBlur={() => touch("title")}
                 className={inputClass(showError("title", liveErrors), "nl-input")}
                 placeholder="e.g. Vintage Dining Table"
+                maxLength={LIMITS.listingTitle}
               />
               {showError("title", liveErrors) ? (
                 <p className="mt-1 text-xs text-red-600">{showError("title", liveErrors)}</p>
