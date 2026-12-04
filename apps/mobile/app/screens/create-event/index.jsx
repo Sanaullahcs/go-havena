@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, Platform } from "react-native";
 import { KeyboardScroll } from "../../../components/ui/keyboard-form";
 import LocaleTextInput from "../../../components/ui/locale-text-input";
 import { Fonts } from "../../../constants/font";
@@ -19,6 +19,7 @@ import { useApiAction } from "../../../hooks/use-api-action";
 import { useTouchedFieldErrors } from "../../../hooks/use-touched-field-errors";
 import { toApiDate, toApiTime, toApiDateTime, toApiScheduleDateTime } from "../../../utils/form-datetime";
 import {
+  applyCharacterLimit,
   defaultEndTimeFromStart,
   hasFieldErrors,
   LIMITS,
@@ -33,6 +34,58 @@ import { useTranslation } from 'react-i18next';
 import { selectionChipStyles as chipTheme } from "../../../constants/selection-chip-styles";
 import { buildQuickDate, buildQuickStartInHours } from "../../../utils/schedule-shortcut-helpers";
 import { isScheduleEndBeforeStart } from "../../../utils/notice-schedule-window";
+
+/**
+ * Plain object — not StyleSheet. The text-metrics patch adds lineHeight inside
+ * StyleSheet.create, and iOS/web then draws single-line Event Name text off-center.
+ * A fixed 22px line is centered by the shell; the 3px iOS inset offsets Poppins
+ * so glyphs and placeholder share the same center on every platform.
+ */
+const eventSingleLineText = {
+  fontFamily: Fonts.regular,
+  fontSize: 13,
+  color: "#111827",
+  height: 22,
+  margin: 0,
+  paddingTop: Platform.OS === "ios" ? 3 : 0,
+  paddingBottom: 0,
+  paddingHorizontal: 0,
+  paddingVertical: 0,
+  includeFontPadding: false,
+  textAlignVertical: "center",
+  ...(Platform.OS === "web" ? { outlineStyle: "none" } : null),
+};
+
+/**
+ * Plain object for Location so the text-metrics patch cannot force overflow:visible
+ * or a large lineHeight that spills past the field. Multiline + shell clipping keep
+ * long addresses inside the border while the shell height grows with content.
+ */
+const eventLocationText = {
+  fontFamily: Fonts.regular,
+  fontSize: 13,
+  color: "#111827",
+  width: "100%",
+  margin: 0,
+  paddingTop: 0,
+  paddingBottom: 0,
+  paddingHorizontal: 0,
+  paddingVertical: 0,
+  includeFontPadding: false,
+  textAlignVertical: "center",
+  ...(Platform.OS === "web" ? { outlineStyle: "none" } : null),
+};
+
+/** Module-level — eslint react-hooks/static-components forbids creating this in render. */
+function CustomToggle({ value, onValueChange }) {
+  return (
+    <TouchableOpacity activeOpacity={0.8} onPress={() => onValueChange(!value)}>
+      <View style={[styles.toggleTrack, value && styles.toggleTrackOn]}>
+        <View style={[styles.toggleThumb, value && styles.toggleThumbOn]} />
+      </View>
+    </TouchableOpacity>
+  );
+}
 
 export default function CreateEventScreen() {
   const router = useRouter();
@@ -236,6 +289,21 @@ export default function CreateEventScreen() {
     });
   }, [time, timeEnd, formValues.event_date, formValues.event_time, formValues.event_end_date, formValues.event_time_end, setErrors, t]);
 
+  // Event Name is hard-capped in the input; never surface the max-length message/red border.
+  const eventNameMaxError = t("validation.maxChars", {
+    field: t("validation.fields.eventName"),
+    max: LIMITS.eventTitle,
+  });
+  const titleFieldError = (() => {
+    const err = showError("title", fieldErrorsLive);
+    if (!err || err === eventNameMaxError) return null;
+    return err;
+  })();
+
+  useEffect(() => {
+    if (errors.title === eventNameMaxError) clearError("title");
+  }, [errors.title, eventNameMaxError, clearError]);
+
   const handlePublish = () => {
     if (submitting || uploadingImage) return;
 
@@ -296,14 +364,6 @@ export default function CreateEventScreen() {
     });
   };
 
-  const CustomToggle = ({ value, onValueChange }) => (
-    <TouchableOpacity activeOpacity={0.8} onPress={() => onValueChange(!value)}>
-      <View style={[styles.toggleTrack, value && styles.toggleTrackOn]}>
-        <View style={[styles.toggleThumb, value && styles.toggleThumbOn]} />
-      </View>
-    </TouchableOpacity>
-  );
-
   const getFieldIcon = (type) => {
     switch (type) {
       case "calendar-outline":
@@ -332,6 +392,12 @@ export default function CreateEventScreen() {
     );
   };
 
+  const renderSingleLineInput = (inputProps, hasError) => (
+    <View style={[styles.inputShell, hasError && styles.inputError]}>
+      <LocaleTextInput {...inputProps} style={eventSingleLineText} />
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.container} edges={["left", "right"]}>
       <ScreenHeader layout="inline" title={t('events.createEvent')} iconOnly />
@@ -341,40 +407,30 @@ export default function CreateEventScreen() {
           <Text style={styles.formLabel}>
             {t('events.title')} <Text style={styles.required}>*</Text>
           </Text>
-          <LocaleTextInput
-            value={title}
-            onChangeText={(value) => {
-              const next = String(value ?? "");
-              if (next.length > LIMITS.eventTitle) {
-                setTitle(next.slice(0, LIMITS.eventTitle));
+          {renderSingleLineInput(
+            {
+              value: title,
+              onChangeText: (value) => {
+                setTitle((prev) => applyCharacterLimit(prev, value, LIMITS.eventTitle));
                 touch("title");
-                setErrors((prev) => ({
-                  ...prev,
-                  title: t("validation.maxChars", {
-                    field: t("validation.fields.eventName"),
-                    max: LIMITS.eventTitle,
-                  }),
-                }));
-                return;
-              }
-              setTitle(next);
-              touch("title");
-              clearError("title");
-            }}
-            placeholder={t('events.eventTitlePlaceholder')}
-            placeholderTextColor="rgba(10, 10, 10, 0.5)"
-            style={[styles.input, showError("title", fieldErrorsLive) && styles.inputError]}
-          />
-          {showError("title", fieldErrorsLive) || title.length > 0 ? (
+                clearError("title");
+              },
+              placeholder: t("events.eventTitlePlaceholder"),
+              placeholderTextColor: "rgba(10, 10, 10, 0.5)",
+              maxLength: LIMITS.eventTitle,
+            },
+            Boolean(titleFieldError),
+          )}
+          {titleFieldError || title.length > 0 ? (
             <View style={styles.fieldFoot}>
-              {showError("title", fieldErrorsLive) ? (
-                <Text style={[styles.errorText, styles.fieldFootError]}>{showError("title", fieldErrorsLive)}</Text>
+              {titleFieldError ? (
+                <Text style={[styles.errorText, styles.fieldFootError]}>{titleFieldError}</Text>
               ) : (
                 <View style={styles.fieldFootSpacer} />
               )}
               {title.length > 0 ? (
                 <Text style={styles.counter}>
-                  {t("onboarding.characters", { count: title.length, max: LIMITS.eventTitle })}
+                  {`${title.length}/${LIMITS.eventTitle}`}
                 </Text>
               ) : null}
             </View>
@@ -385,8 +441,8 @@ export default function CreateEventScreen() {
           </Text>
           <LocaleTextInput
             value={description}
-            onChangeText={(t) => {
-              setDescription(t);
+            onChangeText={(value) => {
+              setDescription(value);
               touch("body");
               clearError("body");
             }}
@@ -399,10 +455,7 @@ export default function CreateEventScreen() {
           />
           {description.length > 0 ? (
             <Text style={styles.charCounter}>
-              {t("onboarding.characters", {
-                count: description.length,
-                max: LIMITS.noticeDescription,
-              })}
+              {`${description.length}/${LIMITS.noticeDescription}`}
             </Text>
           ) : null}
           {showError("body", fieldErrorsLive) ? <Text style={styles.errorText}>{showError("body", fieldErrorsLive)}</Text> : null}
@@ -410,18 +463,23 @@ export default function CreateEventScreen() {
           <View style={styles.sectionGap}>
             {renderFieldLabel("location-outline", t("events.location"), true)}
           </View>
-          <LocaleTextInput
-            value={location}
-            onChangeText={(value) => {
-              setLocation(value);
-              touch("location");
-              clearError("location");
-            }}
-            placeholder={t("events.locationPlaceholder")}
-            placeholderTextColor="rgba(10, 10, 10, 0.5)"
-            style={[styles.input, showError("location", fieldErrorsLive) && styles.inputError]}
-            maxLength={LIMITS.location}
-          />
+          <View style={[styles.locationShell, showError("location", fieldErrorsLive) && styles.inputError]}>
+            <LocaleTextInput
+              value={location}
+              onChangeText={(value) => {
+                setLocation(value);
+                touch("location");
+                clearError("location");
+              }}
+              placeholder={t("events.locationPlaceholder")}
+              placeholderTextColor="rgba(10, 10, 10, 0.5)"
+              style={eventLocationText}
+              multiline
+              scrollEnabled={false}
+              textAlignVertical="center"
+              maxLength={LIMITS.location}
+            />
+          </View>
           {showError("location", fieldErrorsLive) ? (
             <Text style={styles.errorText}>{showError("location", fieldErrorsLive)}</Text>
           ) : null}
@@ -838,6 +896,28 @@ const styles = StyleSheet.create({
     color: "#111827",
     backgroundColor: "rgba(249, 250, 251, 1)",
   },
+  inputShell: {
+    marginTop: 8,
+    height: 56,
+    borderWidth: 2,
+    borderColor: "rgba(243, 244, 246, 1)",
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    backgroundColor: "rgba(249, 250, 251, 1)",
+    justifyContent: "center",
+  },
+  locationShell: {
+    marginTop: 8,
+    minHeight: 56,
+    borderWidth: 2,
+    borderColor: "rgba(243, 244, 246, 1)",
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    paddingVertical: 16,
+    backgroundColor: "rgba(249, 250, 251, 1)",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
   textArea: {
     marginTop: 8,
     minHeight: 100,
@@ -967,6 +1047,14 @@ const styles = StyleSheet.create({
   },
   fieldFootSpacer: {
     flex: 1,
+  },
+  // Event Name footer counter (`styles.counter` in the title fieldFoot).
+  counter: {
+    fontFamily: Fonts.regular,
+    fontSize: 11,
+    lineHeight: 14,
+    color: "rgba(100, 116, 139, 1)",
+    textAlign: "right",
   },
   charCounter: {
     marginTop: 4,

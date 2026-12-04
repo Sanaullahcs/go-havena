@@ -26,7 +26,8 @@ export function fieldInputClass(error?: string) {
 }
 
 export function inputClass(error?: string, base = "nl-input w-full") {
-  return [base, error ? "border-red-300 ring-1 ring-red-100" : ""].join(" ");
+  // `!` beats `.nl-input { border: ... }` in globals.css, which otherwise hides error borders.
+  return [base, error ? "!border-red-300 ring-1 ring-red-100" : ""].join(" ");
 }
 
 export function validateEmailField(email: string): string | null {

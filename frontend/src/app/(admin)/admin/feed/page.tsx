@@ -8,7 +8,7 @@ import { FeedPostReportModal } from "@/components/admin/feed-post-report-modal";
 import { FeedPostReportsModal } from "@/components/admin/feed-post-reports-modal";
 import { FeedPostStatus } from "@/components/admin/feed-post-status";
 import { FeedPostReportsCell } from "@/components/admin/feed-post-reports-cell";
-import { StatTile, DataTable, DtTable, DtHead, DtRow, DtCell, DtPagination } from "@/components/admin/ui";
+import { StatTile, DataTable, DtTable, DtHead, DtRow, DtCell, DtPagination, DtActionsCell } from "@/components/admin/ui";
 import { confirmAction, toastSuccess, toastError } from "@/lib/alert";
 import {
   fetchAdminPosts,
@@ -402,6 +402,8 @@ export default function AdminFeedPage() {
                       key={post.id}
                       id={`feed-post-${post.id}`}
                       className={highlighted ? "bg-teal-50/80 ring-2 ring-teal-200 ring-inset" : undefined}
+                      aria-label={`View details for item ${post.id}`}
+                      onClick={() => setViewing(post)}
                     >
                       <DtCell first className="overflow-hidden align-middle">
                         <div className="flex min-h-[3.5rem] max-w-full flex-col justify-center gap-0.5 max-sm:max-w-[calc(100vw-8rem)]">
@@ -440,14 +442,14 @@ export default function AdminFeedPage() {
                       <DtCell className="align-middle">
                         <FeedPostStatus post={post} />
                       </DtCell>
-                      <DtCell last right className="align-middle">
+                      <DtActionsCell className="align-middle">
                         <div className="flex min-h-[3.5rem] items-center justify-end">
                           <AdminActionsMenu
                             disabled={busy}
                             actions={moderationMenuActions(post)}
                           />
                         </div>
-                      </DtCell>
+                      </DtActionsCell>
                     </DtRow>
                   );
                 })}
@@ -482,6 +484,8 @@ export default function AdminFeedPage() {
                       key={post.id}
                       id={`feed-post-${post.id}`}
                       className={highlighted ? "bg-teal-50/80 ring-2 ring-teal-200 ring-inset" : undefined}
+                      aria-label={`View details for item ${post.id}`}
+                      onClick={() => setViewing(post)}
                     >
                       <DtCell first className="overflow-hidden align-middle">
                         <div className="flex min-h-[3.5rem] max-w-full flex-col justify-center gap-0.5 max-sm:max-w-[calc(100vw-8rem)]">
@@ -515,14 +519,14 @@ export default function AdminFeedPage() {
                       <DtCell className="align-middle">
                         <FeedPostStatus post={post} />
                       </DtCell>
-                      <DtCell last right className="align-middle">
+                      <DtActionsCell className="align-middle">
                         <div className="flex min-h-[3.5rem] items-center justify-end">
                           <AdminActionsMenu
                             disabled={busy}
                             actions={moderationMenuActions(post)}
                           />
                         </div>
-                      </DtCell>
+                      </DtActionsCell>
                     </DtRow>
                   );
                 })}

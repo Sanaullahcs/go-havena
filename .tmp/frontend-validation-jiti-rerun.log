@@ -1,0 +1,65 @@
+Error: Cannot find module '@/lib/phone/format'
+Require stack:
+- /Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/admin/invite-member-validation.ts
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1517:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1071:27)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1122:12)
+    at require.resolve (node:internal/modules/helpers:171:31)
+    at jitiResolve (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:176713)
+    at jitiRequire (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:178658)
+    at import (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:187724)
+    at /Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/admin/invite-member-validation.ts:1:857
+    at eval_evalModule (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:184467)
+    at jitiRequire (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:179335)
+    at import (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:187724)
+    at /Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/scripts/test-form-validation.ts:5:37
+    at async Function.import (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:187718)
+    at async file:///Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/lib/jiti-cli.mjs:31:1 {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    '/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/admin/invite-member-validation.ts'
+  ]
+}
+npm warn Unknown env config "devdir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+Error: Cannot find module '@/lib/phone/format'
+Require stack:
+- /Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/admin/invite-member-validation.ts
+    at Module._resolveFilename (node:internal/modules/cjs/loader:1517:15)
+    at wrapResolveFilename (node:internal/modules/cjs/loader:1071:27)
+    at resolveForCJSWithHooks (node:internal/modules/cjs/loader:1122:12)
+    at require.resolve (node:internal/modules/helpers:171:31)
+    at jitiResolve (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:176713)
+    at jitiRequire (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:178658)
+    at import (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:187724)
+    at /Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/admin/invite-member-validation.ts:1:857
+    at eval_evalModule (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:184467)
+    at jitiRequire (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/jiti/dist/jiti.cjs:1:179335) {
+  code: 'MODULE_NOT_FOUND',
+  requireStack: [
+    '/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/admin/invite-member-validation.ts'
+  ]
+}
+(node:51951) [MODULE_TYPELESS_PACKAGE_JSON] Warning: Module type of file:///Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/scripts/test-form-validation.ts is not specified and it doesn't parse as CommonJS.
+Reparsing as ES module because module syntax was detected. This incurs a performance overhead.
+To eliminate this warning, add "type": "module" to /Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/package.json.
+(Use `node --trace-warnings ...` to show where the warning was created)
+node:internal/modules/esm/resolve:271
+    throw new ERR_MODULE_NOT_FOUND(
+          ^
+
+Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/phone/format' imported from /Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/scripts/test-form-validation.ts
+    at finalizeResolution (node:internal/modules/esm/resolve:271:11)
+    at moduleResolve (node:internal/modules/esm/resolve:865:10)
+    at defaultResolve (node:internal/modules/esm/resolve:992:11)
+    at #cachedDefaultResolve (node:internal/modules/esm/loader:701:20)
+    at #resolveAndMaybeBlockOnLoaderThread (node:internal/modules/esm/loader:721:38)
+    at ModuleLoader.resolveSync (node:internal/modules/esm/loader:759:56)
+    at #resolve (node:internal/modules/esm/loader:683:17)
+    at ModuleLoader.getOrCreateModuleJob (node:internal/modules/esm/loader:603:35)
+    at ModuleJob.syncLink (node:internal/modules/esm/module_job:163:33)
+    at ModuleJob.link (node:internal/modules/esm/module_job:253:17) {
+  code: 'ERR_MODULE_NOT_FOUND',
+  url: 'file:///Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/phone/format'
+}
+
+Node.js v24.18.0

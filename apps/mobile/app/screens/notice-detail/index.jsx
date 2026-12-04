@@ -555,6 +555,7 @@ export default function NoticeDetailScreen() {
                 <View style={[styles.authorAvatarRing, { borderColor: `${theme.accent}40` }]}>
                   <UserAvatar
                     source={notice.authorAvatar}
+                    userId={notice.authorId}
                     name={notice.authorName}
                     size={sw(52)}
                     useIconPlaceholder

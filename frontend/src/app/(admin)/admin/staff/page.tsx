@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Plus, SlidersHorizontal, Wrench, X } from "lucide-react";
 import { AdminActionsMenu, type AdminMenuAction } from "@/components/admin/admin-actions-menu";
 import { StaffFormModal } from "@/components/admin/staff-form-modal";
-import { AdminBadge, DataTable, StatTile } from "@/components/admin/ui";
+import { ADMIN_INTERACTIVE_ROW_CLASS, AdminBadge, DataTable, StatTile } from "@/components/admin/ui";
 import { useAnchoredPopover } from "@/components/ui/use-anchored-popover";
 import { ThemedSelect } from "@/components/ui/themed-select";
 import { confirmAction, toastError, toastSuccess } from "@/lib/alert";
@@ -409,7 +409,20 @@ export default function StaffPage() {
             </thead>
             <tbody>
               {rows.map((row) => (
-                <tr key={row.id} className="border-b border-slate-50">
+                <tr
+                  key={row.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`View details for ${row.name}`}
+                  className={ADMIN_INTERACTIVE_ROW_CLASS}
+                  onClick={() => showDetails(row)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      showDetails(row);
+                    }
+                  }}
+                >
                   <td className="px-4 py-3">
                     <p className="font-semibold text-slate-900">{row.name}</p>
                     <p className="text-xs text-slate-400">{row.email}</p>
@@ -426,7 +439,11 @@ export default function StaffPage() {
                     {row.delivery_error ? <p className="mt-1 max-w-xs text-xs text-rose-600">{row.delivery_error}</p> : null}
                   </td>
                   <td className="px-4 py-3 text-slate-700">{row.open_complaints}</td>
-                  <td className="w-24 px-4 py-3 text-center align-middle">
+                  <td
+                    className="relative z-10 w-24 px-4 py-3 text-center align-middle"
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
                     <div className="flex justify-center">
                     <AdminActionsMenu actions={staffActions(row, {
                       onDetails: showDetails,

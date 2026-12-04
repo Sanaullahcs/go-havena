@@ -6,16 +6,7 @@ import { CalendarDays, CheckCircle2, Clock3, Receipt, X, XCircle } from "lucide-
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { AmenityPaymentRejectModal } from "@/components/admin/amenity-payment-reject-modal";
 import { UtilityBillPreview } from "@/components/admin/utility-bill-preview";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { PageError, PageLoader } from "@/components/shared/page-states";
 import { confirmAction, toastError, toastSuccess } from "@/lib/alert";
 import { formatCommunityMoney } from "@/lib/money";
@@ -374,7 +365,7 @@ export default function AdminServiceBillsPage() {
               const status = billStatusMeta(bill);
               const reviewable = canReviewBill(bill);
               return (
-                <DtRow key={bill.id}>
+                <DtRow key={bill.id} aria-label="View bill details" onClick={() => void openDetails(bill)}>
                   <DtCell first>
                     <p className="font-semibold text-slate-900">{bill.service_name || bill.title}</p>
                     <p className="text-xs text-slate-400">{bill.title}</p>
@@ -406,7 +397,7 @@ export default function AdminServiceBillsPage() {
                       <p className="mt-1 max-w-[12rem] text-xs text-rose-700">{bill.rejection_reason}</p>
                     ) : null}
                   </DtCell>
-                  <DtCell last right>
+                  <DtActionsCell>
                     <AdminActionsMenu
                       disabled={saving}
                       actions={[
@@ -434,7 +425,7 @@ export default function AdminServiceBillsPage() {
                         },
                       ]}
                     />
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               );
             })}

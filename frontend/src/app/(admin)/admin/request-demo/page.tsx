@@ -2,16 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { PageError, PageLoader } from "@/components/shared/page-states";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { adminTableBusy, isAdminSearchPending } from "@/lib/admin/table-loading";
@@ -235,7 +226,7 @@ export default function RequestDemoPage() {
             />
             <tbody>
               {items.map((item) => (
-                <DtRow key={item.id} muted={item.status === "archived"}>
+                <DtRow key={item.id} muted={item.status === "archived"} aria-label={`View demo request from ${item.name}`} onClick={() => openView(item)}>
                   <DtCell first>
                     <p className="font-semibold text-slate-900">{item.name}</p>
                     <p className="mt-0.5 text-[12px] text-slate-500">{ROLE_LABELS[item.role]}</p>
@@ -260,15 +251,13 @@ export default function RequestDemoPage() {
                       {item.status.charAt(0).toUpperCase() + item.status.slice(1)}
                     </AdminBadge>
                   </DtCell>
-                  <DtCell last right>
-                    <div className="flex items-center justify-end" onClick={(e) => e.stopPropagation()}>
+                  <DtActionsCell>
                       <AdminActionsMenu
                         actions={[
                           { label: "View", icon: "view", onClick: () => openView(item) },
                         ]}
                       />
-                    </div>
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               ))}
             </tbody>

@@ -52,7 +52,7 @@ import { approveMember, approveFamilyAddMemberRequest, rejectMember, rejectFamil
 import { approveListing, rejectListing } from "@/lib/api/listings";
 import { approveNotice, rejectNotice } from "@/lib/api/notices";
 import { approveCommunityAdmin, rejectCommunityAdmin } from "@/lib/api/community-admins";
-import { apiError } from "@/lib/api/client";
+import { apiError, isApiTimeout, isReviewAlreadySettled } from "@/lib/api/client";
 import { PageError, PageLoader } from "@/components/shared/page-states";
 import { toastError, toastSuccess } from "@/lib/alert";
 import { getAdminCache, setAdminCache } from "@/lib/admin/navigation-cache";
@@ -188,8 +188,32 @@ export default function AdminOverviewPage() {
             toastSuccess(`${action.type === "event" ? "Event" : action.type === "alert" ? "Alert" : "Notice"} rejected`);
           }
         }
+        setData((current) =>
+          current
+            ? {
+                ...current,
+                pending_actions: current.pending_actions.filter(
+                  (row) => !(row.id === action.id && row.type === action.type),
+                ),
+              }
+            : current,
+        );
         await load(true);
       } catch (err) {
+        if (isApiTimeout(err) || isReviewAlreadySettled(err)) {
+          const result = await fetchAdminStats();
+          setData(result);
+          setAdminCache("dashboard:stats", result);
+          const stillPending = result.pending_actions.some(
+            (row) => row.id === action.id && row.type === action.type,
+          );
+          if (!stillPending) {
+            toastSuccess(
+              verb === "approve" ? `${action.title} approved` : `${action.title}'s request was rejected`,
+            );
+            return;
+          }
+        }
         toastError(apiError(err));
       } finally {
         setActionId(null);

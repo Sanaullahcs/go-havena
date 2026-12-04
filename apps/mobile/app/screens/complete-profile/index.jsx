@@ -1016,6 +1016,7 @@ export default function CompleteProfile() {
               unit_number: number,
               is_new_unit: isNew,
               residence_type: residence,
+              occupancy: entry.occupancy || undefined,
               utility_bill_url: utilityUrl,
             };
           });
@@ -1502,6 +1503,7 @@ export default function CompleteProfile() {
                           id: unit.id,
                           unit_number: unit.unit_number,
                           resident_count: unit.resident_count ?? 0,
+                          has_homeowner: Boolean(unit.has_homeowner),
                         }));
                       }
                     : async () => []
@@ -1546,6 +1548,7 @@ export default function CompleteProfile() {
                           id: unit.id,
                           unit_number: unit.unit_number,
                           resident_count: unit.resident_count ?? 0,
+                          has_homeowner: Boolean(unit.has_homeowner),
                         }));
                       }
                     : async () => []

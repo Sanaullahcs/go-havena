@@ -108,6 +108,11 @@ export function meToSessionUser(me: MeProfile): Partial<WebUser> {
   };
 }
 
+export async function switchActiveCommunity(communityId: number): Promise<MeProfile> {
+  const res = await api.put("/v1/me/active-context", { community_id: communityId });
+  return res.data.data as MeProfile;
+}
+
 export async function switchActiveContext(
   context: "resident" | "community_admin",
   communityId?: number,

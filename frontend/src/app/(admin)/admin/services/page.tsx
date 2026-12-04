@@ -4,16 +4,7 @@ import { FormEvent, useDeferredValue, useEffect, useMemo, useState, useTransitio
 import { Droplets, Plus, Receipt, Users, UserCheck, X } from "lucide-react";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { noticeFieldsForSave, PropertyServiceFormModal } from "@/components/admin/property-service-form-modal";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { PageError, PageLoader } from "@/components/shared/page-states";
 import { ThemedSelect } from "@/components/ui/themed-select";
 import { confirmAction, confirmDelete, toastError, toastSuccess } from "@/lib/alert";
@@ -492,7 +483,7 @@ export default function AdminServicesPage() {
           />
           <tbody>
             {paged.map((service) => (
-              <DtRow key={service.id} muted={service.status !== "active"}>
+              <DtRow key={service.id} muted={service.status !== "active"} aria-label={`View ${service.name}`} onClick={() => setViewing(service)}>
                 <DtCell first>
                   <p className="font-semibold text-slate-900">{service.name}</p>
                   <p className="text-xs text-slate-400">
@@ -523,7 +514,7 @@ export default function AdminServicesPage() {
                     {service.status === "active" ? "Active" : "Inactive"}
                   </AdminBadge>
                 </DtCell>
-                <DtCell last right>
+                <DtActionsCell>
                   <AdminActionsMenu
                     disabled={saving}
                     actions={[
@@ -549,7 +540,7 @@ export default function AdminServicesPage() {
                       },
                     ]}
                   />
-                </DtCell>
+                </DtActionsCell>
               </DtRow>
             ))}
           </tbody>

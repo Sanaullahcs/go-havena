@@ -1,0 +1,22 @@
+npm warn Unknown env config "devdir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+> havena-frontend@0.1.0 test:validation
+> tsx scripts/test-form-validation.ts
+
+/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/phone/format.ts:11
+const metadataReader = new Metadata();
+                       ^
+
+TypeError: import_max.Metadata is not a constructor
+    at parsed (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/phone/format.ts:11:24)
+    at Object.<anonymous> (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/src/lib/phone/format.ts:390:17)
+    at Module._compile (node:internal/modules/cjs/loader:1871:14)
+    at Object.transformer (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/node_modules/tsx/dist/register-BLUABhh3.cjs:9:3252)
+    at Module.load (node:internal/modules/cjs/loader:1594:32)
+    at Module._load (node:internal/modules/cjs/loader:1396:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:255:19)
+    at Module.require (node:internal/modules/cjs/loader:1617:12)
+    at require (node:internal/modules/helpers:153:16)
+    at <anonymous> (/Applications/XAMPP/xamppfiles/htdocs/havena-landing-page/frontend/scripts/test-form-validation.ts:4:33)
+
+Node.js v24.18.0

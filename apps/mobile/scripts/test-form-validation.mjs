@@ -1,9 +1,15 @@
 /**
  * Run: node apps/mobile/scripts/test-form-validation.mjs
  * (from repo root) or: npm run test:validation (from apps/mobile)
+ *
+ * Needs the RN/expo stub loader when run outside Metro, e.g.:
+ *   node --import ./.tmp-validation-register.mjs scripts/test-form-validation.mjs
  */
+import { initI18n } from "../i18n.js";
 import {
+  applyCharacterLimit,
   hasFieldErrors,
+  LIMITS,
   validateNoticeForm,
   validateCompleteProfileForm,
   validateFeedPostForm,
@@ -40,6 +46,8 @@ function assertHasError(errors, field, message) {
 function assertNoErrors(errors, message) {
   assert(!hasFieldErrors(errors), message);
 }
+
+await initI18n();
 
 console.log("\nNotice / event / alert validation");
 {
@@ -208,6 +216,44 @@ console.log("\nNotice / event / alert validation");
     { kind: "event", publishNow: true, requireLocation: true },
   );
   assertNoErrors(eventReady, "event publish ready enables button");
+
+  const eventTitleExactMax = "A".repeat(LIMITS.eventTitle);
+  const eventAtLimit = validateNoticeForm(
+    {
+      title: eventTitleExactMax,
+      body: "Join us for food and music in the courtyard.",
+      location: "Courtyard",
+      event_date: "2026-07-20",
+      event_time: "17:00",
+      event_time_end: "20:00",
+    },
+    { kind: "event", publishNow: true, requireLocation: true },
+  );
+  assertNoErrors(eventAtLimit, "event title accepts exactly 80 characters");
+  assert(
+    !String(eventAtLimit.title || "").includes("80"),
+    "event title at 80 has no max-length error key noise",
+  );
+
+  const eventTitleOver = applyCharacterLimit(eventTitleExactMax, `${eventTitleExactMax}X`, LIMITS.eventTitle);
+  assert(eventTitleOver === eventTitleExactMax, "event title hard-cap blocks typing past 80");
+  assert(eventTitleOver.length === LIMITS.eventTitle, "hard-capped title stays at 80");
+
+  const pastedOver = applyCharacterLimit("Short", "B".repeat(LIMITS.eventTitle + 25), LIMITS.eventTitle);
+  assert(pastedOver.length === LIMITS.eventTitle, "event title paste is truncated to 80");
+
+  const eventOverLimit = validateNoticeForm(
+    {
+      title: "C".repeat(LIMITS.eventTitle + 1),
+      body: "Join us for food and music in the courtyard.",
+      location: "Courtyard",
+      event_date: "2026-07-20",
+      event_time: "17:00",
+      event_time_end: "20:00",
+    },
+    { kind: "event", publishNow: true, requireLocation: true },
+  );
+  assertHasError(eventOverLimit, "title", "validator still flags uncapped title over 80");
 
   const alertReady = validateNoticeForm(
     {

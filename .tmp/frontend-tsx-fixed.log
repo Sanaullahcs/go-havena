@@ -1,0 +1,286 @@
+npm warn Unknown env config "devdir". This will stop working in the next major version of npm. See `npm help npmrc` for supported config options.
+
+Community admin registration email validation
+  ✓ accepts local part under 64 characters
+  ✓ validateEmailField accepts local part under 64
+  ✓ accepts local part of exactly 64 characters
+  ✓ validateEmailField accepts local part of exactly 64
+  ✓ rejects local part over 64 characters so OTP is not requested
+  ✓ over-64 local part shows Please enter a valid email address.
+
+Community setup name length
+  ✓ accepts a community name under 100 characters
+  ✓ accepts a community name of exactly 100 characters
+  ✓ rejects more than 100 characters
+
+Community admin OTP challenge persistence
+  ✓ refuses to persist an OTP code
+  ✓ restores the email being verified
+  ✓ restores the original expiry timestamp
+  ✓ keeps a still-valid challenge
+  ✓ never stores the OTP code
+  ✓ restores the original resend cooldown
+  ✓ refresh does not reset the resend cooldown
+  ✓ clears expired verification state
+  ✓ clears persisted state after logout/expiry
+  ✓ derives resend availability from server rate limit
+  ✓ SSR cookie restores verify-code state without a flicker fetch
+
+Invite member validation
+  ✓ requires name (field: name)
+  ✓ requires email (field: email)
+  ✓ requires phone (field: phone)
+  ✓ requires unit (field: unit)
+  ✓ rejects invalid email (field: email)
+  ✓ rejects long unit (field: unit)
+  ✓ unit length uses rule message
+  ✓ rejects numbers in name
+  ✓ rejects unsupported unit characters
+  ✓ empty name has no live format error
+  ✓ live name error while typing
+  ✓ clears name error when valid
+  ✓ empty unit has no live format error
+  ✓ rejects + and [ immediately
+  ✓ rejects @
+  ✓ rejects #
+  ✓ clears unit error when valid
+  ✓ allows slash
+  ✓ accepts valid invite
+
+Guest invite validation
+  ✓ empty name is required
+  ✓ blank name is required
+  ✓ rejects a 1 character name
+  ✓ accepts a 2 character name
+  ✓ accepts a 25 character name
+  ✓ rejects a 26 character name
+  ✓ accepts letters and spaces
+  ✓ accepts full stops
+  ✓ rejects numbers in name
+  ✓ rejects special characters in name
+  ✓ empty email has no live format error
+  ✓ accepts valid email
+  ✓ rejects invalid email
+  ✓ detects duplicate email field error
+  ✓ detects duplicate email API code
+  ✓ does not treat duplicate phone as email
+  ✓ does not treat format error as duplicate email
+  ✓ inline duplicate copy
+  ✓ button blocked when name empty
+  ✓ button blocked when name is shorter than 2 characters
+  ✓ button blocked when name is longer than 25 characters
+  ✓ button blocked when name invalid
+  ✓ button blocked when email invalid
+  ✓ button enabled when required fields are valid
+  ✓ wellness is selected by default
+  ✓ requires at least one permission
+  ✓ default wellness permission is valid
+  ✓ cannot uncheck the last permission
+  ✓ shows permission required message
+  ✓ can select additional permissions
+  ✓ can deselect wellness when another remains
+  ✓ button blocked when no permission is selected
+  ✓ rejects a 1-minute access window
+  ✓ rejects a 29-minute access window
+  ✓ accepts a 30-minute access window
+  ✓ rejects an end time before start time
+  ✓ accepts an end date exactly 1 year from start
+  ✓ accepts an access period within 1 year
+  ✓ rejects an end one minute past 1 year
+  ✓ rejects an end date more than 1 year from start
+  ✓ date picker max is 1 calendar year after start
+  ✓ clamps Feb 29 start to Feb 28 the following year
+  ✓ latest allowed end matches calendar-year clamp
+  ✓ button blocked when access exceeds 1 year
+  ✓ button enabled when access is exactly 1 year
+  ✓ button blocked when duration is under 30 minutes
+  ✓ rejects a start one minute in the past
+  ✓ rejects a start from a previous year
+  ✓ accepts a start at the current minute
+  ✓ accepts a start in the future
+  ✓ button blocked when start is in the past
+  ✓ parses datetime-local as local wall-clock time
+  ✓ bumps stale start/end forward while preserving duration
+
+Notice form validation
+  ✓ requires title (field: title)
+  ✓ requires body (field: body)
+  ✓ title min length (field: title)
+  ✓ body min length (field: body)
+  ✓ event publish requires date (field: event_date)
+  ✓ event publish requires start (field: event_time)
+  ✓ event publish requires end (field: event_time_end)
+  ✓ event publish requires location (field: location)
+  ✓ event title rejects special chars (field: title)
+  ✓ valid location punctuation allowed
+  ✓ event location rejects question marks (field: location)
+  ✓ notice publish requires date (field: event_date)
+  ✓ notice publish requires start (field: event_time)
+  ✓ notice publish does not require end time
+  ✓ notice publish without end date/time
+  ✓ alert publish requires date (field: event_date)
+  ✓ alert publish requires start time (field: event_time)
+  ✓ alert publish without end date/time
+  ✓ alert end after start (field: event_time_end)
+  ✓ end time after start (field: event_time_end)
+  ✓ parses 10:15 AM
+  ✓ parses 11:45 AM
+  ✓ parses 2:20 PM
+  ✓ parses 24-hour 14:20
+  ✓ parses hour-only 2 PM
+  ✓ rejects invalid hour
+  ✓ accepts custom start and end minutes
+  ✓ custom end time after start (field: event_time_end)
+  ✓ accepts valid notice
+  ✓ notice publish ready
+  ✓ event publish ready without RSVP
+  ✓ RSVP requires registration date (field: registration_deadline_date)
+  ✓ RSVP requires registration time (field: registration_deadline_time)
+  ✓ event publish ready with RSVP + deadline
+  ✓ alert publish ready
+  ✓ schedule later requires publish date (field: scheduled_at_date)
+  ✓ schedule later requires publish time (field: scheduled_at_time)
+  ✓ schedule later ready
+  ✓ schedule later cannot be after start (field: scheduled_at_time)
+  ✓ schedule after start message
+  ✓ schedule later equal to start is rejected (field: scheduled_at_time)
+  ✓ schedule later equal to start uses before-start message
+  ✓ schedule later must be in the future (field: scheduled_at_time)
+  ✓ alert schedule cannot be after start (field: scheduled_at_time)
+  ✓ rejects past start time when notice date is today (field: event_time)
+  ✓ past time uses exact message
+  ✓ allows current or future time when notice date is today
+  ✓ allows any valid time on a future notice date
+  ✓ past date uses the future date message
+  ✓ past end date uses the future date message
+  ✓ a past date does not also mark the clock time
+  ✓ rejects a past event start time today (field: event_time)
+  ✓ event past start time uses the same future date message as notices
+  ✓ event end time is not marked past when it is after the start
+  ✓ allows any valid time on a future event date
+  ✓ event end time must be later than the start (field: event_time_end)
+  ✓ end before start message
+  ✓ event schedule later ready
+  ✓ alert schedule later ready
+
+Profile validation
+  ✓ requires name (field: name)
+  ✓ rejects long bio (field: bio)
+  ✓ accepts valid profile without phone
+  ✓ community admin name max (field: name)
+  ✓ community admin name message
+  ✓ accepts a 50 character community admin name
+
+Password validation
+  ✓ requires current (field: current)
+  ✓ requires new (field: next)
+  ✓ requires confirm (field: confirm)
+  ✓ min length (field: next)
+  ✓ match check (field: confirm)
+  ✓ accepts valid password change
+
+Provision user validation
+  ✓ admin first name required (field: firstName)
+  ✓ admin last name required (field: lastName)
+  ✓ admin email (field: email)
+  ✓ admin phone (field: phone)
+  ✓ admin region (field: region_id)
+  ✓ admin community name (field: community_name)
+  ✓ admin community address (field: community_address)
+  ✓ admin must pick community or add new (field: community_id)
+  ✓ accepts existing unassigned community
+  ✓ resident name min (field: name)
+  ✓ resident phone (field: phone)
+  ✓ resident community (field: community_id)
+  ✓ accepts valid admin provision (phone pre-validated)
+
+Wellness form validation
+  ✓ category requires title (field: title)
+  ✓ category rejects invalid color (field: color)
+  ✓ accepts valid category
+  ✓ course requires category (field: category_id)
+  ✓ course requires title (field: title)
+  ✓ course requires description (field: description)
+  ✓ accepts valid course
+  ✓ lesson requires course (field: course_id)
+  ✓ lesson requires title (field: title)
+  ✓ lesson rejects invalid link (field: link_url)
+  ✓ lesson requires file or link (field: content)
+  ✓ accepts lesson with link
+  ✓ accepts lesson with file
+  ✓ accepts valid course edit
+  ✓ accepts lesson edit keeping existing file
+
+Complete profile field visibility (mobile parity)
+  ✓ system-created CA hides residence type
+  ✓ system-created CA hides unit number
+  ✓ system-created CA shows office address
+  ✓ system-created CA shows utility bill
+  ✓ system-created CA hides family number
+  ✓ system-created CA does not require unit
+  ✓ system-created CA does not skip utility bill
+  ✓ self-serve CA hides residence type
+  ✓ self-serve CA hides unit number
+  ✓ self-serve CA shows office address
+  ✓ self-serve CA shows utility bill
+  ✓ self-serve CA hides family number
+  ✓ self-serve CA does not skip utility bill
+  ✓ invited CA shows utility bill
+  ✓ invited CA hides residence type
+  ✓ invited CA shows office address
+  ✓ invited CA hides family number
+  ✓ invited=1 query still shows utility bill
+  ✓ resident join shows family number
+  ✓ resident join shows residence type
+  ✓ resident join shows unit number
+  ✓ resident join hides office address
+  ✓ resident join shows utility bill
+  ✓ invited resident shows utility bill
+  ✓ invited resident does not skip utility bill
+  ✓ admin-created resident shows utility bill
+  ✓ admin-created resident still shows family
+  ✓ guest hides family number
+  ✓ guest hides residence type
+  ✓ guest hides utility bill
+  ✓ guest unit is optional
+  ✓ provisioned resident uses Submit label
+  ✓ provisioned community admin uses Submit label
+  ✓ self-serve resident keeps approval label
+  ✓ invited query param uses Submit label
+
+Complete profile form validation
+  ✓ requires phone (field: phone)
+  ✗ accepts system-created CA without utility bill
+  ✓ self-serve CA requires utility bill (field: utilityFile)
+  ✗ guest can skip unit, residence, and utility bill
+  ✓ community admin profile name limit
+  ✓ community admin office address limit
+  ✓ community admin does not require unit number
+  ✓ community admin does not require residence type
+  ✓ community admin profile accepts the limits
+  ✓ requires terms acceptance when enabled (field: acceptedTerms)
+  ✗ accepts form when terms are checked
+  ✓ resident unit limit stays above 20 characters
+
+Community admin edit validation
+  ✓ edit name limit
+  ✓ edit office address limit
+  ✓ edit accepts the limits
+  ✓ paste does not grow past the limit
+  ✓ shorter input is kept
+  ✓ over-limit values can be shortened
+
+Agreement date validation
+  ✓ MM/DD/YYYY future dates are valid
+  ✓ ISO future dates are valid
+  ✓ the community's current date is valid
+  ✓ a past due date is rejected
+  ✓ a past effective date is rejected
+  ✓ a past expiration date is rejected
+  ✓ today in the community timezone is not treated as past
+  ✓ a date before the community's local day is past
+  ✓ dates on or after the community's local day stay valid
+  ✓ month-first dates are ordered by calendar day
+
+Results: 251 passed, 3 failed
+

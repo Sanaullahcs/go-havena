@@ -5,16 +5,7 @@ import { CalendarDays, CheckCircle2, Clock3, Receipt, X, XCircle } from "lucide-
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { AmenityPaymentRejectModal } from "@/components/admin/amenity-payment-reject-modal";
 import { UtilityBillPreview } from "@/components/admin/utility-bill-preview";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { PageError, PageLoader } from "@/components/shared/page-states";
 import { ThemedSelect } from "@/components/ui/themed-select";
 import { confirmAction, toastError, toastSuccess } from "@/lib/alert";
@@ -341,7 +332,7 @@ export default function AdminAmenityBillsPage() {
               const status = billStatusMeta(bill);
               const reviewable = canReviewBill(bill);
               return (
-                <DtRow key={bill.resident_bill_id}>
+                <DtRow key={bill.resident_bill_id} aria-label="View amenity bill details" onClick={() => void openDetails(bill)}>
                   <DtCell first>
                     <p className="font-semibold text-slate-900">{bill.amenity_name || "Amenity"}</p>
                     <p className="text-xs text-slate-400">{bill.billing_month_label || bill.billing_month || "—"}</p>
@@ -361,7 +352,7 @@ export default function AdminAmenityBillsPage() {
                       <p className="mt-1 max-w-[12rem] text-xs text-rose-700">{bill.rejection_reason}</p>
                     ) : null}
                   </DtCell>
-                  <DtCell last right>
+                  <DtActionsCell>
                     <AdminActionsMenu
                       disabled={saving}
                       actions={[
@@ -389,7 +380,7 @@ export default function AdminAmenityBillsPage() {
                         },
                       ]}
                     />
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               );
             })}

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSearchParams } from "next/navigation";
 import { ListFilter } from "lucide-react";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
-import { AdminBadge, StatTile, DataTable, DtTable, DtHead, DtRow, DtCell, DtPagination } from "@/components/admin/ui";
+import { AdminBadge, StatTile, DataTable, DtTable, DtHead, DtRow, DtCell, DtPagination, DtActionsCell } from "@/components/admin/ui";
 import {
   ContentBoardFilterDialog,
   type ContentBoardSort,
@@ -541,7 +541,7 @@ export default function AdminContentBoard({ kind }: { kind: ContentBoardKind }) 
               const audience = audienceMeta(n);
               const busy = actionId === n.id;
               return (
-                <DtRow key={n.id} muted={n.review_status === "rejected"}>
+                <DtRow key={n.id} muted={n.review_status === "rejected"} aria-label={`View ${n.title}`} onClick={() => setViewing(n)}>
                   <DtCell first>
                     <div className="min-w-0">
                       <p className="max-w-xs font-semibold text-slate-900 line-clamp-1">{n.title}</p>
@@ -576,7 +576,7 @@ export default function AdminContentBoard({ kind }: { kind: ContentBoardKind }) 
                   <DtCell nowrap muted>{n.author_name}</DtCell>
                   {/* <DtCell nowrap><AdminBadge tone={rv.tone}>{rv.label}</AdminBadge></DtCell> */}
                   <DtCell nowrap><AdminBadge tone={st.tone}>{st.label}</AdminBadge></DtCell>
-                  <DtCell last right>
+                  <DtActionsCell>
                     <AdminActionsMenu
                       disabled={busy}
                       actions={[
@@ -673,7 +673,7 @@ export default function AdminContentBoard({ kind }: { kind: ContentBoardKind }) 
                         },
                       ]}
                     />
-                  </DtCell>
+                  </DtActionsCell>
                 </DtRow>
               );
             })}

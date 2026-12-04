@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Check, Clock, ExternalLink, FileText, Home, Mail, RefreshCw, X } from "lucide-react";
-import { AdminBadge, DtPagination, StatTile } from "@/components/admin/ui";
+import { ADMIN_INTERACTIVE_LIST_ITEM_CLASS, AdminBadge, DtPagination, StatTile } from "@/components/admin/ui";
 import { AdminActionsMenu, type AdminMenuAction } from "@/components/admin/admin-actions-menu";
 import { PageLoader } from "@/components/shared/page-states";
 import { TableLoadingOverlay } from "@/components/shared/loaders";
@@ -305,7 +305,20 @@ export default function UnitRequestsPage() {
           <>
             <div className="divide-y divide-slate-100">
               {pageRows.map((row) => (
-                <div key={row.id} className="flex items-center gap-4 px-5 py-4">
+                <div
+                  key={row.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`View unit request for ${row.resident_name || "resident"}`}
+                  className={`flex items-center gap-4 px-5 py-4 ${ADMIN_INTERACTIVE_LIST_ITEM_CLASS}`}
+                  onClick={() => setViewing(row)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setViewing(row);
+                    }
+                  }}
+                >
                   <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#E8F1FA] text-[13px] font-bold text-[#1B4F8A]">
                     {initials(row.resident_name)}
                   </div>
@@ -344,7 +357,11 @@ export default function UnitRequestsPage() {
                       </span>
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center">
+                  <div
+                    className="relative z-10 flex shrink-0 items-center"
+                    onClick={(event) => event.stopPropagation()}
+                    onKeyDown={(event) => event.stopPropagation()}
+                  >
                     <AdminActionsMenu actions={rowActions(row)} />
                   </div>
                 </div>

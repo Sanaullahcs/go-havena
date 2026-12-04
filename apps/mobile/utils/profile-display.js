@@ -248,6 +248,7 @@ export function getProfileFields(user, preferredCommunityId) {
       displayPhone: "",
       contactLine: "",
       role: "resident",
+      userId: null,
     };
   }
 
@@ -287,7 +288,20 @@ export function getProfileFields(user, preferredCommunityId) {
     displayPhone: toDisplayPhone(user.phone || user.email) || "",
     contactLine: formatDisplayEmail(user.email) || toDisplayPhone(user.phone || user.email) || "",
     role: isGuestUser(user) ? "guest" : (isResidentMode(user) ? "resident" : (user.role ?? "resident")),
+    userId: user.id ?? null,
   };
+}
+
+/**
+ * When the person is the signed-in user, use the session photo instead of a
+ * URL captured earlier on a post, event, comment, or card.
+ */
+export function liveAvatarSource(sessionUser, userId, fallback) {
+  if (sessionUser?.id == null || userId == null || String(userId) === "") {
+    return fallback ?? null;
+  }
+  if (String(sessionUser.id) !== String(userId)) return fallback ?? null;
+  return getProfileFields(sessionUser).avatarUrl ?? null;
 }
 
 /** Approved unit numbers only. Pending and rejected associations are omitted. */

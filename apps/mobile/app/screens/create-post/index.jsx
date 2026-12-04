@@ -607,7 +607,7 @@ export default function CreatePost() {
           <>
           <View style={styles.card}>
             <View style={styles.authorRow}>
-              <UserAvatar source={user?.avatar_url} name={displayName} size={sw(44)} />
+              <UserAvatar source={user?.avatar_url} userId={user?.id} name={displayName} size={sw(44)} />
               <View style={styles.authorCopy}>
                 <Text style={styles.authorName} numberOfLines={1}>{displayName}</Text>
                 <View style={styles.authorMetaRow}>

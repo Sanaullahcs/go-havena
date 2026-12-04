@@ -19,7 +19,7 @@ export type NoticeFormLike = {
   category: string;
   location: string;
   event_date: string;
-  event_end_date: string;
+  event_end_date?: string;
   event_time: string;
   event_time_end: string;
   registration_deadline_date?: string;
@@ -117,7 +117,8 @@ export function validateNoticeForm(
     if (form.event_date.trim() && isNoticeDateInPast(form.event_date, now, opts.timeZone)) {
       errors.event_date = pastMessage;
     }
-    if (form.event_end_date.trim() && isNoticeDateInPast(form.event_end_date, now, opts.timeZone)) {
+    const eventEndDate = (form.event_end_date ?? "").trim();
+    if (eventEndDate && isNoticeDateInPast(eventEndDate, now, opts.timeZone)) {
       errors.event_end_date = pastMessage;
     }
     if (form.event_date.trim() && form.event_time.trim() && isNoticeTimeInPast(form.event_date, form.event_time, now, opts.timeZone)) {

@@ -45,9 +45,9 @@ export async function fetchRegions(params?: Record<string, unknown>) {
 export async function fetchActiveCityRegionsForPicker(perPage = 100): Promise<Region[]> {
   const first = await fetchRegions({ status: "active", per_page: perPage, city_level: 1, page: 1 });
   const lastPage = first.meta.last_page ?? 1;
-  const pages =
+  const rest =
     lastPage <= 1
-      ? [first.data]
+      ? []
       : await Promise.all(
           Array.from({ length: lastPage - 1 }, (_, index) =>
             fetchRegions({
@@ -58,7 +58,12 @@ export async function fetchActiveCityRegionsForPicker(perPage = 100): Promise<Re
             }).then((res) => res.data),
           ),
         );
-  return [...first.data, ...pages.flat()].filter((region) => region.status === "active");
+  const seen = new Set<number>();
+  return [...first.data, ...rest.flat()].filter((region) => {
+    if (region.status !== "active" || seen.has(region.id)) return false;
+    seen.add(region.id);
+    return true;
+  });
 }
 
 export async function createRegion(data: Partial<Region>) {

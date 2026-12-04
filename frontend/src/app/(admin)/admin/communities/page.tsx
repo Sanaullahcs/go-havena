@@ -4,16 +4,7 @@ import { ClearableInput, ClearableTextarea } from "@/components/admin/clearable-
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { confirmAction, toastError, toastSuccess } from "@/lib/alert";
 import {
   approveCommunityRequest,
@@ -21,6 +12,7 @@ import {
   fetchAdminCommunities,
   fetchAdminCommunitiesList,
   releaseCommunityAdmin,
+  fetchCommunityRequest,
   fetchCommunityRequests,
   rejectCommunityRequest,
   updateAdminCommunity,
@@ -35,7 +27,7 @@ import { AdjustFeatureSetModal } from "@/components/admin/adjust-feature-set-mod
 import { ContextualActivityModal } from "@/components/admin/contextual-activity-modal";
 import { ProvisionUserModal, type PresetCommunityAssignment } from "@/components/admin/provision-user-modal";
 import { fetchRegions, type Region } from "@/lib/api/regions";
-import { apiError, apiFieldErrors } from "@/lib/api/client";
+import { apiError, apiFieldErrors, isApiTimeout, isReviewAlreadySettled } from "@/lib/api/client";
 import { PhoneDisplay } from "@/components/admin/phone-display";
 import { UtilityBillPreview } from "@/components/admin/utility-bill-preview";
 import { PageError, PageLoader } from "@/components/shared/page-states";
@@ -136,6 +128,20 @@ function formatDate(value: string | null | undefined) {
     });
   } catch {
     return value;
+  }
+}
+
+async function settledCommunityReview(
+  id: number,
+  status: "approved" | "rejected",
+  err: unknown,
+): Promise<boolean> {
+  if (!isApiTimeout(err) && !isReviewAlreadySettled(err)) return false;
+  try {
+    const fresh = await fetchCommunityRequest(id);
+    return fresh.data.review_status === status;
+  } catch {
+    return false;
   }
 }
 
@@ -368,12 +374,23 @@ export default function CommunitiesPage() {
     setReviewSubmitting(true);
     try {
       const picked = regions.find((r) => r.id === Number(approveRegionId));
-      await approveCommunityRequest(viewing.id, Number(approveRegionId), picked?.area);
-      toastSuccess("Community approved.");
+      const requestId = viewing.id;
+      const res = await approveCommunityRequest(requestId, Number(approveRegionId), picked?.area);
+      setRequests((current) => current.filter((item) => item.id !== requestId));
+      toastSuccess(res.message || "Community approved.");
       setViewing(null);
-      load(true);
+      await load(true);
     } catch (err) {
-      toastError(apiError(err));
+      const requestId = viewing.id;
+      const settled = await settledCommunityReview(requestId, "approved", err);
+      if (settled) {
+        setRequests((current) => current.filter((item) => item.id !== requestId));
+        toastSuccess("Community approved.");
+        setViewing(null);
+        await load(true);
+      } else {
+        toastError(apiError(err));
+      }
     } finally {
       setReviewSubmitting(false);
     }
@@ -391,12 +408,23 @@ export default function CommunitiesPage() {
 
     setReviewSubmitting(true);
     try {
-      await rejectCommunityRequest(viewing.id, rejectReason.trim() || undefined);
-      toastSuccess("Community request rejected.");
+      const requestId = viewing.id;
+      const res = await rejectCommunityRequest(requestId, rejectReason.trim() || undefined);
+      setRequests((current) => current.filter((item) => item.id !== requestId));
+      toastSuccess(res.message || "Community request rejected.");
       setViewing(null);
-      load(true);
+      await load(true);
     } catch (err) {
-      toastError(apiError(err));
+      const requestId = viewing.id;
+      const settled = await settledCommunityReview(requestId, "rejected", err);
+      if (settled) {
+        setRequests((current) => current.filter((item) => item.id !== requestId));
+        toastSuccess("Community request rejected.");
+        setViewing(null);
+        await load(true);
+      } else {
+        toastError(apiError(err));
+      }
     } finally {
       setReviewSubmitting(false);
     }
@@ -656,7 +684,11 @@ export default function CommunitiesPage() {
               />
               <tbody>
                 {requests.map((item) => (
-                  <DtRow key={item.id}>
+                  <DtRow
+                    key={item.id}
+                    aria-label={`View details for ${item.name}`}
+                    onClick={() => openReview(item)}
+                  >
                     <DtCell first>
                       <p className="font-semibold text-slate-900">{item.name}</p>
                       <p className="mt-0.5 max-w-xs truncate text-xs text-slate-500">{item.address ?? "—"}</p>
@@ -677,7 +709,7 @@ export default function CommunitiesPage() {
                         {tab === "rejected" ? "Rejected" : "Pending"}
                       </AdminBadge>
                     </DtCell>
-                    <DtCell last right>
+                    <DtActionsCell>
                       <AdminActionsMenu
                         actions={tab === "rejected" ? [
                           { label: "View Details", icon: "view", tone: "primary", onClick: () => openReview(item) },
@@ -688,7 +720,7 @@ export default function CommunitiesPage() {
                           { label: "Adjust Feature Set", icon: "edit", onClick: () => setFeatureTarget({ id: item.id, name: item.name }) },
                         ]}
                       />
-                    </DtCell>
+                    </DtActionsCell>
                   </DtRow>
                 ))}
               </tbody>

@@ -6,16 +6,7 @@ import { useDeferredValue, useEffect, useMemo, useState, useTransition } from "r
 import { useSearchParams } from "next/navigation";
 import { Calendar, Home, Plus, UserRound, Users, X } from "lucide-react";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
-import {
-  AdminBadge,
-  DataTable,
-  DtCell,
-  DtHead,
-  DtPagination,
-  DtRow,
-  DtTable,
-  StatTile,
-} from "@/components/admin/ui";
+import { AdminBadge, DataTable, DtCell, DtHead, DtPagination, DtRow, DtTable, StatTile, DtActionsCell } from "@/components/admin/ui";
 import { PageError, PageLoader } from "@/components/shared/page-states";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { adminClientTableBusy, isAdminSearchPending } from "@/lib/admin/table-loading";
@@ -392,6 +383,8 @@ export default function AdminUnitsPage() {
                   <DtRow
                     key={unit.id}
                     className={highlightedId === unit.id ? "bg-emerald-50/60" : undefined}
+                    aria-label={`View details for unit ${unit.unit_number}`}
+                    onClick={() => setViewing(unit)}
                   >
                     <DtCell first>
                       <div className="flex min-w-0 items-center gap-3">
@@ -436,7 +429,7 @@ export default function AdminUnitsPage() {
                         </p>
                       </div>
                     </DtCell>
-                    <DtCell right>
+                    <DtActionsCell>
                       <AdminActionsMenu
                         actions={[
                           { label: "View details", icon: "view", onClick: () => setViewing(unit) },
@@ -456,7 +449,7 @@ export default function AdminUnitsPage() {
                           },
                         ]}
                       />
-                    </DtCell>
+                    </DtActionsCell>
                   </DtRow>
                 );
               })}

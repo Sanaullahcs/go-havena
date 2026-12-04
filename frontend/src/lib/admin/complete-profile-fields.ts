@@ -134,6 +134,7 @@ export function getCompleteProfileFieldVisibility(input: {
     showOfficeAddress: communityAdmin,
     showUtilityBill: (showResidenceType || communityAdmin) && !skip,
     skipUtilityBill: skip,
-    unitRequired: showUnitNumber,
+    // Guests may see unit, but it stays optional.
+    unitRequired: showUnitNumber && !guest,
   };
 }

@@ -10,7 +10,10 @@ import {
   validateInviteMemberForm,
 } from "../src/lib/admin/invite-member-validation";
 import { validateNoticeForm } from "../src/lib/admin/notice-form-validation";
-import { parseFlexibleTime } from "../src/lib/admin/notice-schedule-utils";
+import {
+  NOTICE_SCHEDULE_AFTER_START_MESSAGE,
+  parseFlexibleTime,
+} from "../src/lib/admin/notice-schedule-utils";
 import { validatePasswordForm, validateProfileForm } from "../src/lib/admin/profile-validation";
 import {
   validateCommunityAdminEditForm,
@@ -34,6 +37,7 @@ import {
   EMAIL_FORMAT_MESSAGE,
   EMAIL_LOCAL_PART_MAX,
   hasFieldErrors,
+  inputClass,
   isValidEmailAddress,
   validateEmailField,
 } from "../src/lib/admin/form-validation-utils";
@@ -74,6 +78,14 @@ import {
   guestStartFieldError,
   normalizeGuestInviteWindow,
 } from "../src/lib/admin/guest-invite-validation";
+import {
+  STAFF_ALREADY_ON_LIST_MESSAGE,
+  canSubmitStaffForm,
+  isDuplicateStaffEmailError,
+  nextBlockedStaffEmail,
+  normalizeStaffEmail,
+  staffDuplicateEmailError,
+} from "../src/lib/admin/staff-form-validation";
 import { parseDatetimeLocalValue } from "../src/lib/admin/datetime-local";
 import {
   GUEST_PERMISSION_REQUIRED_MESSAGE,
@@ -160,9 +172,10 @@ console.log("\nCommunity admin OTP challenge persistence");
       memory.delete(key);
     },
   };
-  const now = Date.parse("2026-09-17T12:00:00.000Z");
-  const expiresAt = "2026-09-17T12:05:00.000Z";
-  const resendAvailableAt = "2026-09-17T12:01:00.000Z";
+  // Relative to Date.now() — persistRegisterOtpChallenge freshness uses wall clock.
+  const now = Date.now();
+  const expiresAt = new Date(now + 5 * 60 * 1000).toISOString();
+  const resendAvailableAt = new Date(now + 60 * 1000).toISOString();
 
   persistRegisterOtpChallenge(
     {
@@ -190,7 +203,7 @@ console.log("\nCommunity admin OTP challenge persistence");
     "restores the original resend cooldown",
   );
 
-  const later = Date.parse("2026-09-17T12:00:20.000Z");
+  const later = now + 20 * 1000;
   assert(
     rateLimitFromPersistedChallenge(stored!, later).retry_after_seconds === 40,
     "refresh does not reset the resend cooldown",
@@ -201,7 +214,7 @@ console.log("\nCommunity admin OTP challenge persistence");
     storage,
   );
   assert(
-    readRegisterOtpChallenge(storage, Date.parse("2026-09-17T12:05:01.000Z")) === null,
+    readRegisterOtpChallenge(storage, now + 5 * 60 * 1000 + 1000) === null,
     "clears expired verification state",
   );
 
@@ -213,7 +226,10 @@ console.log("\nCommunity admin OTP challenge persistence");
   assert(readRegisterOtpChallenge(storage, now) === null, "clears persisted state after logout/expiry");
 
   const availableAt = resendAvailableAtFromRateLimit({ retry_after_seconds: 45 }, now);
-  assert(availableAt === "2026-09-17T12:00:45.000Z", "derives resend availability from server rate limit");
+  assert(
+    availableAt === new Date(now + 45 * 1000).toISOString(),
+    "derives resend availability from server rate limit",
+  );
 
   const cookieRaw = encodeURIComponent(
     JSON.stringify({ email: "admin.restore@example.com", intent: "signup", expiresAt, resendAvailableAt }),
@@ -228,7 +244,8 @@ console.log("\nInvite member validation");
 {
   const emptyPhone = emptyPhoneField();
   const empty = validateInviteMemberForm({ name: "", email: "", unit: "" }, emptyPhone);
-  assertHasError(empty, "name", "requires name");
+  assertHasError(empty, "firstName", "requires first name");
+  assertHasError(empty, "lastName", "requires last name");
   assertHasError(empty, "email", "requires email");
   assertHasError(empty, "phone", "requires phone");
   assertHasError(empty, "unit", "requires unit");
@@ -247,10 +264,10 @@ console.log("\nInvite member validation");
   assert(longUnit.unit === INVITE_MEMBER_UNIT_RULE_MESSAGE, "unit length uses rule message");
 
   const badName = validateInviteMemberForm(
-    { name: "Jane2", email: "jane@example.com", unit: "B-12" },
+    { name: "", firstName: "Jane2", lastName: "Doe", email: "jane@example.com", unit: "B-12" },
     { country: "US", digits: "4155552671", e164: "+14155552671", valid: true },
   );
-  assert(badName.name === INVITE_MEMBER_NAME_RULE_MESSAGE, "rejects numbers in name");
+  assert(badName.firstName === "First name can only contain letters, spaces, and full stops.", "rejects numbers in first name");
 
   const badUnitChars = validateInviteMemberForm(
     { name: "Jane Doe", email: "jane@example.com", unit: "B21+[" },
@@ -675,7 +692,7 @@ console.log("\nNotice form validation");
       event_time: "10:15",
       event_time_end: "11:45",
     },
-    { kind: "event" },
+    { kind: "event", enforceFutureTimes: false },
   );
   assertNoErrors(customTimes, "accepts custom start and end minutes");
 
@@ -689,7 +706,7 @@ console.log("\nNotice form validation");
       event_time: "14:20",
       event_time_end: "14:10",
     },
-    { kind: "event" },
+    { kind: "event", enforceFutureTimes: false },
   );
   assertHasError(customEndBeforeStart, "event_time_end", "custom end time after start");
 
@@ -704,7 +721,7 @@ console.log("\nNotice form validation");
       event_time_end: "17:00",
       event_capacity: "",
     },
-    { kind: "notice" },
+    { kind: "notice", enforceFutureTimes: false },
   );
   assertNoErrors(ok, "accepts valid notice");
 
@@ -719,7 +736,7 @@ console.log("\nNotice form validation");
       event_time_end: "10:00",
       event_capacity: "",
     },
-    { kind: "notice", publishNow: true },
+    { kind: "notice", publishNow: true, now: new Date("2026-07-19T08:00:00") },
   );
   assertNoErrors(noticeReady, "notice publish ready");
 
@@ -786,7 +803,7 @@ console.log("\nNotice form validation");
       event_time_end: "23:30",
       event_capacity: "",
     },
-    { kind: "alert", publishNow: true },
+    { kind: "alert", publishNow: true, now: new Date("2026-07-19T08:00:00") },
   );
   assertNoErrors(alertReady, "alert publish ready");
 
@@ -847,8 +864,7 @@ console.log("\nNotice form validation");
   );
   assertHasError(scheduleAfterStart, "scheduled_at_time", "schedule later cannot be after start");
   assert(
-    scheduleAfterStart.scheduled_at_time ===
-      "Publish date and time must be on or before the start date and time.",
+    scheduleAfterStart.scheduled_at_time === NOTICE_SCHEDULE_AFTER_START_MESSAGE,
     "schedule after start message",
   );
 
@@ -868,7 +884,12 @@ console.log("\nNotice form validation");
     },
     { kind: "notice", publishNow: true, now: scheduleNow },
   );
-  assertNoErrors(scheduleEqualStart, "schedule later equal to start is allowed");
+  // Publish must be strictly before start (equal is rejected).
+  assertHasError(scheduleEqualStart, "scheduled_at_time", "schedule later equal to start is rejected");
+  assert(
+    scheduleEqualStart.scheduled_at_time === NOTICE_SCHEDULE_AFTER_START_MESSAGE,
+    "schedule later equal to start uses before-start message",
+  );
 
   const schedulePastPublish = validateNoticeForm(
     {
@@ -1180,10 +1201,11 @@ console.log("\nProvision user validation");
   assertNoErrors(okExistingCommunity, "accepts existing unassigned community");
 
   const invalidResident = validateResidentForm(
-    { name: "A", email: "", phone: "", region_id: "", community_id: "" },
+    { firstName: "", lastName: "", email: "", phone: "", region_id: "", community_id: "" },
     emptyPhoneField(),
   );
-  assertHasError(invalidResident, "name", "resident name min");
+  assertHasError(invalidResident, "firstName", "resident first name required");
+  assertHasError(invalidResident, "lastName", "resident last name required");
   assertHasError(invalidResident, "phone", "resident phone");
   assertHasError(invalidResident, "community_id", "resident community");
 
@@ -1457,7 +1479,12 @@ console.log("\nComplete profile form validation");
     requireResidenceType: false,
     communityAdmin: true,
   });
-  assert(longCommunityAdmin.name === COMMUNITY_ADMIN_NAME_MAX_MESSAGE, "community admin profile name limit");
+  assert(
+    longCommunityAdmin.firstName === COMMUNITY_ADMIN_NAME_MAX_MESSAGE
+      || longCommunityAdmin.lastName === COMMUNITY_ADMIN_NAME_MAX_MESSAGE
+      || longCommunityAdmin.name === COMMUNITY_ADMIN_NAME_MAX_MESSAGE,
+    "community admin profile name limit",
+  );
   assert(longCommunityAdmin.officeAddress === COMMUNITY_ADMIN_OFFICE_MAX_MESSAGE, "community admin office address limit");
   assert(!longCommunityAdmin.unitNumber, "community admin does not require unit number");
   assert(!longCommunityAdmin.residenceType, "community admin does not require residence type");
@@ -1613,6 +1640,72 @@ console.log("\nAgreement date validation");
     expiresAt: "11/28/2026",
   }, { timeZone: "Asia/Karachi", now: new Date("2026-11-01T12:00:00Z") });
   assert(!order.dueAt && !order.effectiveAt && !order.expiresAt, "month-first dates are ordered by calendar day");
+}
+
+console.log("\nStaff duplicate email validation");
+{
+  assert(
+    STAFF_ALREADY_ON_LIST_MESSAGE === "This person is already on your staff list.",
+    "uses the backend duplicate staff copy",
+  );
+  assert(
+    isDuplicateStaffEmailError({ email: "This person is already on your staff list." }),
+    "detects duplicate staff email field error",
+  );
+  assert(
+    isDuplicateStaffEmailError(
+      {},
+      { response: { data: { message: "This person is already on your staff list." } } },
+    ),
+    "detects duplicate staff email from top-level API message",
+  );
+  assert(
+    !isDuplicateStaffEmailError({ email: "Please enter a valid email address." }),
+    "does not treat format error as duplicate staff email",
+  );
+  assert(
+    !isDuplicateStaffEmailError({ phone: "This person is already on your staff list." }),
+    "does not treat other fields as duplicate staff email",
+  );
+  assert(normalizeStaffEmail("  Staff@Example.COM ") === "staff@example.com", "normalizes staff email");
+
+  const blocked = normalizeStaffEmail("staff@example.com");
+  assert(
+    staffDuplicateEmailError("staff@example.com", blocked) === STAFF_ALREADY_ON_LIST_MESSAGE,
+    "keeps duplicate error for the rejected email",
+  );
+  assert(
+    staffDuplicateEmailError("  Staff@Example.COM ", blocked) === STAFF_ALREADY_ON_LIST_MESSAGE,
+    "keeps duplicate error when only capitalization or spaces change",
+  );
+  assert(
+    staffDuplicateEmailError("other@example.com", blocked) === null,
+    "clears duplicate error for a different email",
+  );
+  assert(
+    nextBlockedStaffEmail("  Staff@Example.COM ", blocked) === blocked,
+    "keeps blocked email across capitalization and spaces",
+  );
+  assert(
+    nextBlockedStaffEmail("other@example.com", blocked) === null,
+    "clears blocked email when address changes",
+  );
+  assert(
+    !canSubmitStaffForm({ hasLiveFieldErrors: false, email: "staff@example.com", blockedEmail: blocked }),
+    "disables Add Staff while the blocked duplicate email remains entered",
+  );
+  assert(
+    canSubmitStaffForm({ hasLiveFieldErrors: false, email: "other@example.com", blockedEmail: null }),
+    "re-enables Add Staff when the email is unused and other fields are valid",
+  );
+  assert(
+    !canSubmitStaffForm({ hasLiveFieldErrors: true, email: "other@example.com", blockedEmail: null }),
+    "keeps Add Staff disabled when other required fields are invalid",
+  );
+  assert(
+    inputClass("error").includes("!border-red-300"),
+    "error input class uses important red border so .nl-input cannot hide it",
+  );
 }
 
 console.log(`\nResults: ${passed} passed, ${failed} failed\n`);

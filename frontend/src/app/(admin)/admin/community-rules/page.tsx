@@ -21,7 +21,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { AdminBadge, DataTable, DtPagination, StatTile } from "@/components/admin/ui";
+import { ADMIN_INTERACTIVE_CARD_CLASS, AdminBadge, DataTable, DtPagination, StatTile } from "@/components/admin/ui";
 import { AdminActionsMenu } from "@/components/admin/admin-actions-menu";
 import { ThemedSelect } from "@/components/ui/themed-select";
 import { confirmDelete, toastError, toastSuccess } from "@/lib/alert";
@@ -529,8 +529,6 @@ export default function CommunityRulesPage() {
         {/* Rules panel */}
         <DataTable
           title={tableTitle}
-          totalCount={categoryScoped.length}
-          visibleCount={filtered.length}
           search={search}
           onSearch={(value) => startTransition(() => setSearch(value))}
           searchPlaceholder="Search title, category, description…"
@@ -556,12 +554,21 @@ export default function CommunityRulesPage() {
               return (
                 <article
                   key={rule.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`View rule ${rule.title}`}
                   className={[
-                    "group relative overflow-hidden rounded-2xl border bg-white transition duration-200",
-                    rule.status === "inactive"
-                      ? "border-slate-200 opacity-75"
-                      : "border-slate-200 hover:border-slate-300 hover:shadow-md",
+                    "relative overflow-hidden",
+                    ADMIN_INTERACTIVE_CARD_CLASS,
+                    rule.status === "inactive" ? "opacity-75" : "",
                   ].join(" ")}
+                  onClick={() => setViewing(rule)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      setViewing(rule);
+                    }
+                  }}
                 >
                   <div
                     className="absolute inset-y-0 left-0 w-1"
@@ -617,7 +624,11 @@ export default function CommunityRulesPage() {
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-1 sm:flex-col sm:items-stretch">
+                    <div
+                      className="relative z-10 flex shrink-0 flex-wrap items-center gap-1 sm:flex-col sm:items-stretch"
+                      onClick={(event) => event.stopPropagation()}
+                      onKeyDown={(event) => event.stopPropagation()}
+                    >
                       <AdminActionsMenu
                         actions={[
                           { label: "View", icon: "view", onClick: () => setViewing(rule) },
