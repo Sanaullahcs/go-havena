@@ -5,7 +5,7 @@ import { getUser } from "@/lib/auth/session";
 import { toastSuccess, toastError, confirmAction } from "@/lib/alert";
 import { useRouter } from "next/navigation";
 import { clearSession } from "@/lib/auth/session";
-import { fetchMe, updateMe, uploadAvatar, changePassword } from "@/lib/api/profile";
+import { fetchMe, updateMe, uploadAvatar } from "@/lib/api/profile";
 import { apiError } from "@/lib/api/client";
 import { AdminPhoneInput } from "@/components/admin/phone-input";
 import { PhoneDisplay } from "@/components/admin/phone-display";
@@ -13,12 +13,14 @@ import { emptyPhoneField, phoneFieldFromE164, type PhoneFieldState } from "@/lib
 import { disableWebPush, enableWebPush, isWebPushEnabledLocally } from "@/lib/firebase/web-push";
 import { PageLoader } from "@/components/shared/page-states";
 import { formatAccountContact, formatAccountDisplayName, formatDisplayEmail } from "@/lib/user/email-display";
+import { Bell, Camera, Home, LogOut, Mail, Pencil, Phone, Sparkles, UserRound, X } from "lucide-react";
+import { useLandlordNavState } from "@/hooks/use-landlord-only-nav";
 
 const ACHIEVEMENTS = [
-  { id: 1, label: "Early Adopter",    color: "#7c3aed", desc: "One of the first 50 residents to join" },
-  { id: 2, label: "Community Voice",  color: "#1B4F8A", desc: "Made 10+ community feed posts" },
-  { id: 3, label: "Wellness Starter", color: "#0D9488", desc: "Completed your first wellness course" },
-  { id: 4, label: "Marketplace Fan",  color: "#d97706", desc: "Saved 5+ marketplace listings" },
+  { id: 1, label: "Early Adopter", desc: "One of the first 50 residents to join" },
+  { id: 2, label: "Community Voice", desc: "Made 10+ community feed posts" },
+  { id: 3, label: "Wellness Starter", desc: "Completed your first wellness course" },
+  { id: 4, label: "Marketplace Fan", desc: "Saved 5+ marketplace listings" },
 ];
 
 const NOTIFICATION_PREFS = [
@@ -31,6 +33,7 @@ const NOTIFICATION_PREFS = [
 export default function ProfilePage() {
   const router   = useRouter();
   const user     = getUser();
+  const { landlordPortalNav } = useLandlordNavState();
   const email    = formatDisplayEmail(user?.email);
 
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -120,24 +123,39 @@ export default function ProfilePage() {
 
   const handleLogout = async () => {
     const r = await confirmAction({ title: "Sign out?", text: "You will be returned to the resident login screen.", confirmText: "Sign out", icon: "question", color: "red" });
-    if (r.isConfirmed) { clearSession(); router.replace("/resident-login"); }
+    if (r.isConfirmed) { clearSession(); router.replace("/login"); }
   };
 
-  if (loading) return <PageLoader variant="form" />;
+  if (loading) return <PageLoader variant="profile" />;
+
+  const profileFields = [
+    { label: "Full Name", value: form.name || "—", icon: <UserRound className="h-4 w-4" /> },
+    { label: "Email", value: email ?? "—", icon: <Mail className="h-4 w-4" /> },
+    { label: "Phone", value: form.phone ? <PhoneDisplay value={form.phone} compact /> : "—", icon: <Phone className="h-4 w-4" /> },
+    { label: "Unit", value: form.unit || "—", icon: <Home className="h-4 w-4" /> },
+    { label: "Bio", value: form.bio || "—", icon: <Sparkles className="h-4 w-4" /> },
+  ];
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      {/* Header card */}
-      <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-        <div className="bg-white px-6 py-6">
-          <div className="flex flex-wrap items-end gap-4">
-            {/* Avatar */}
+    <div className="space-y-4">
+      <div className="min-w-0">
+        <h1 className="text-xl font-bold tracking-tight text-slate-900 sm:text-[1.35rem]">My Profile</h1>
+        <p className="mt-1 text-[13px] text-slate-500">
+          {landlordPortalNav
+            ? "Your account for managing the units you own."
+            : "Your account details and notification preferences."}
+        </p>
+      </div>
+
+      <section className="rounded-2xl border border-slate-200 bg-white px-5 py-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex min-w-0 items-center gap-3.5">
             <div className="relative shrink-0">
               {avatarUrl ? (
                 /* eslint-disable-next-line @next/next/no-img-element */
-                <img src={avatarUrl} alt={name} className="h-24 w-24 rounded-2xl border border-slate-200 object-cover shadow-sm" />
+                <img src={avatarUrl} alt={name} className="h-16 w-16 rounded-2xl object-cover" />
               ) : (
-                <div className="flex h-24 w-24 items-center justify-center rounded-2xl border border-slate-200 text-3xl font-bold text-white shadow-sm" style={{ background: "#1B4F8A" }}>
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-[#E7F8F4] text-lg font-bold text-[#0F766E]">
                   {initials}
                 </div>
               )}
@@ -145,52 +163,51 @@ export default function ProfilePage() {
                 type="button"
                 onClick={() => fileRef.current?.click()}
                 title="Change photo"
-                className="absolute -bottom-1 -right-1 flex h-7 w-7 items-center justify-center rounded-full border-2 border-white bg-slate-700 text-white shadow transition hover:bg-slate-900"
+                className="absolute -bottom-1 -right-1 flex h-6 w-6 items-center justify-center rounded-full border border-slate-200 bg-white text-slate-500 transition hover:text-slate-800"
               >
-                <IcoCamera />
+                <Camera className="h-3 w-3" />
               </button>
               <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handlePhotoChange} />
             </div>
-
-            <div className="min-w-0 flex-1 pb-1">
-              <h1 className="text-xl font-bold text-slate-900">{name}</h1>
-              <p className="text-[13px] text-slate-500">{form.unit || "—"}{contactLine ? ` · ${contactLine}` : ""}</p>
+            <div className="min-w-0">
+              <h2 className="truncate text-[16px] font-semibold text-slate-900">{name}</h2>
+              <p className="mt-0.5 truncate text-[13px] text-slate-500">
+                Unit {form.unit || "—"}{contactLine ? ` · ${contactLine}` : ""}
+              </p>
             </div>
-
-            <button
-              type="button"
-              onClick={() => setEditing((v) => !v)}
-              className={`shrink-0 flex items-center gap-1.5 rounded-xl px-4 py-2 text-[13px] font-semibold transition ${editing ? "bg-slate-100 text-slate-700 hover:bg-slate-200" : "text-white hover:opacity-90"}`}
-              style={editing ? undefined : { background: "#1B4F8A" }}
-            >
-              {editing ? <><IcoX /> Cancel</> : <><IcoPencil /> Edit Profile</>}
-            </button>
           </div>
+          <button
+            type="button"
+            onClick={() => setEditing((v) => !v)}
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-700 transition hover:border-slate-300"
+          >
+            {editing ? <><X className="h-3.5 w-3.5" /> Cancel</> : <><Pencil className="h-3.5 w-3.5" /> Edit Profile</>}
+          </button>
+        </div>
 
-          {/* Stats */}
-          <div className="mt-5 grid grid-cols-3 gap-3">
+        {landlordPortalNav ? null : (
+          <div className="mt-5 grid grid-cols-3 divide-x divide-slate-100 border-t border-slate-100 pt-4">
             {[
-              { label: "Community Points", value: "482", color: "text-[#0D9488]" },
-              { label: "Feed Posts",       value: "18",  color: "text-slate-900"   },
-              { label: "Badges",           value: "4",   color: "text-slate-900"   },
-            ].map((s) => (
-              <div key={s.label} className="rounded-xl border border-slate-100 bg-slate-50 px-4 py-3 text-center">
-                <p className={`text-xl font-bold ${s.color}`}>{s.value}</p>
-                <p className="mt-0.5 text-[11px] text-slate-500">{s.label}</p>
+              { label: "Community Points", value: "482" },
+              { label: "Feed Posts", value: "18" },
+              { label: "Badges", value: "4" },
+            ].map((stat) => (
+              <div key={stat.label} className="px-2 text-center first:pl-0 last:pr-0 sm:px-4">
+                <p className="text-[1.35rem] font-bold tabular-nums leading-none text-slate-900">{stat.value}</p>
+                <p className="mt-1.5 text-[12px] text-slate-400">{stat.label}</p>
               </div>
             ))}
           </div>
-        </div>
-      </div>
+        )}
+      </section>
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        {/* Left column */}
-        <div className="lg:col-span-3 space-y-5">
-          {/* Profile info / edit form */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-            <h2 className="mb-4 text-[14px] font-bold text-slate-900">
-              {editing ? "Edit Information" : "Profile Information"}
-            </h2>
+      <div className="grid items-start gap-4 lg:grid-cols-5">
+        <div className="space-y-4 lg:col-span-3">
+          <section className="rounded-2xl border border-slate-200 bg-white px-5 py-4">
+            <div className="mb-1">
+              <h2 className="text-[15px] font-semibold text-slate-900">{editing ? "Edit information" : "Profile information"}</h2>
+              <p className="text-[12px] text-slate-400">Details saved on your account</p>
+            </div>
 
             {editing ? (
               <form onSubmit={handleSave} className="space-y-4">
@@ -219,147 +236,95 @@ export default function ProfilePage() {
                   <textarea className="nl-input w-full resize-none" rows={3} value={form.bio} onChange={(e) => setForm((f) => ({ ...f, bio: e.target.value }))} />
                 </div>
                 <div className="flex gap-2 pt-1">
-                  <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-[13px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60" style={{ background: "#1B4F8A" }}>
+                  <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-xl bg-[#0F766E] px-5 py-2.5 text-[13px] font-semibold text-white transition hover:bg-[#0D655E] disabled:opacity-60">
                     {saving ? <><svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" /></svg>Saving…</> : "Save Changes"}
                   </button>
                   <button type="button" onClick={() => setEditing(false)} className="nl-btn-secondary">Cancel</button>
                 </div>
               </form>
             ) : (
-              <dl className="space-y-3">
-                {[
-                  { label: "Full Name", value: form.name  },
-                  { label: "Email",     value: email ?? "—" },
-                  { label: "Phone",     value: form.phone ? <PhoneDisplay value={form.phone} compact /> : "—" },
-                  { label: "Unit",      value: form.unit   },
-                  { label: "Bio",       value: form.bio    },
-                ].map(({ label, value }) => (
-                  <div key={label} className="flex gap-3 text-[13px]">
-                    <dt className="w-24 shrink-0 font-semibold text-slate-500">{label}</dt>
-                    <dd className="text-slate-800">{value || "—"}</dd>
+              <dl className="divide-y divide-slate-100">
+                {profileFields.map((field) => (
+                  <div key={field.label} className="flex items-start gap-3 py-3 first:pt-0 last:pb-0">
+                    <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#E7F8F4] text-[#0F766E]">
+                      {field.icon}
+                    </span>
+                    <div className="min-w-0">
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.06em] text-slate-400">{field.label}</dt>
+                      <dd className="mt-0.5 break-words text-[14px] font-medium text-slate-800">{field.value}</dd>
+                    </div>
                   </div>
                 ))}
               </dl>
             )}
-          </div>
+          </section>
 
-          {/* Change password */}
-          <PasswordSection />
-
-          {/* Sign out */}
-          <div className="rounded-2xl border border-rose-200 bg-rose-50 p-5">
-            <h3 className="text-[14px] font-semibold text-rose-700">Sign out</h3>
-            <p className="mt-0.5 text-[12.5px] text-rose-600">You will be returned to the resident login page.</p>
-            <button type="button" onClick={handleLogout} className="mt-3 flex items-center gap-2 rounded-xl border border-rose-300 bg-white px-4 py-2 text-[13px] font-semibold text-rose-700 transition hover:bg-rose-100">
-              <IcoLogout />
+          <section className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-4">
+            <div className="min-w-0">
+              <h3 className="text-[15px] font-semibold text-slate-900">Sign out</h3>
+              <p className="text-[12px] text-slate-400">You will be returned to the login page.</p>
+            </div>
+            <button type="button" onClick={handleLogout} className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 text-[13px] font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900">
+              <LogOut className="h-3.5 w-3.5" />
               Sign Out
             </button>
-          </div>
+          </section>
         </div>
 
-        {/* Right column */}
-        <div className="lg:col-span-2 space-y-5">
-          {/* Achievements */}
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-            <div className="border-b border-slate-100 px-5 py-3.5">
-              <h2 className="text-[14px] font-bold text-slate-900">Achievements</h2>
-              <p className="text-[11px] text-slate-400">Earned through community participation</p>
-            </div>
-            <div className="p-4 space-y-2">
-              {ACHIEVEMENTS.map((a) => (
-                <div key={a.id} className="flex items-center gap-3 rounded-xl border border-slate-100 bg-slate-50/50 px-4 py-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg font-bold text-white text-[13px]" style={{ background: a.color }}>
-                    {a.label.slice(0, 2)}
-                  </span>
-                  <div>
-                    <p className="text-[13px] font-semibold text-slate-900">{a.label}</p>
-                    <p className="text-[11px] text-slate-500">{a.desc}</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
+        <div className="space-y-4 lg:col-span-2">
+          {landlordPortalNav ? null : (
+            <section className="rounded-2xl border border-slate-200 bg-white">
+              <div className="border-b border-slate-100 px-5 py-4">
+                <h2 className="text-[15px] font-semibold text-slate-900">Achievements</h2>
+                <p className="text-[12px] text-slate-400">Earned through community participation</p>
+              </div>
+              <ul>
+                {ACHIEVEMENTS.map((badge) => (
+                  <li key={badge.id} className="flex items-center gap-3 border-t border-slate-100 px-5 py-3.5 first:border-t-0">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#E7F8F4] text-[11px] font-semibold text-[#0F766E]">
+                      {badge.label.slice(0, 2)}
+                    </span>
+                    <span className="min-w-0">
+                      <span className="block text-[13px] font-semibold text-slate-800">{badge.label}</span>
+                      <span className="block text-[12px] text-slate-400">{badge.desc}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-          {/* Notification prefs */}
-          <div className="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
-            <div className="border-b border-slate-100 px-5 py-3.5">
-              <h2 className="text-[14px] font-bold text-slate-900">Notification Preferences</h2>
+          <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
+            <div className="flex items-center gap-2 border-b border-slate-100 px-5 py-4">
+              <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#E7F8F4] text-[#0F766E]">
+                <Bell className="h-4 w-4" />
+              </span>
+              <h2 className="text-[15px] font-semibold text-slate-900">Notifications</h2>
             </div>
             <div className="divide-y divide-slate-100">
-              {NOTIFICATION_PREFS.map((p) => (
-                <div key={p.key} className="flex items-center justify-between gap-3 px-5 py-3">
+              {(landlordPortalNav
+                ? [
+                    { key: "emailNotifications", label: "Email notifications", desc: "Bills, occupancy, and unit updates" },
+                    { key: "pushNotifications", label: "Push notifications", desc: "Browser alerts for bills and unit changes" },
+                  ]
+                : NOTIFICATION_PREFS
+              ).map((pref) => (
+                <div key={pref.key} className="flex items-center justify-between gap-3 px-5 py-3.5">
                   <div className="min-w-0">
-                    <p className="text-[13px] font-medium text-slate-800">{p.label}</p>
-                    <p className="text-[11px] text-slate-400">{p.desc}</p>
+                    <p className="text-[13px] font-medium text-slate-800">{pref.label}</p>
+                    <p className="text-[11px] text-slate-400">{pref.desc}</p>
                   </div>
-                  <Toggle value={prefs[p.key]} onChange={(v) => handlePrefChange(p.key, v)} />
+                  <Toggle value={prefs[pref.key]} onChange={(value) => handlePrefChange(pref.key, value)} />
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         </div>
       </div>
     </div>
   );
 }
 
-/* ─── Password section ─── */
-
-function PasswordSection() {
-  const [open, setOpen]     = useState(false);
-  const [form, setForm]     = useState({ current: "", next: "", confirm: "" });
-  const [saving, setSaving] = useState(false);
-
-  const handle = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (form.next !== form.confirm) { toastError("Passwords don't match."); return; }
-    if (form.next.length < 8)      { toastError("Password must be at least 8 characters."); return; }
-    setSaving(true);
-    try {
-      await changePassword({ current_password: form.current, new_password: form.next, new_password_confirmation: form.confirm });
-      setOpen(false);
-      setForm({ current: "", next: "", confirm: "" });
-      toastSuccess("Password changed successfully.");
-    } catch (err) {
-      toastError(apiError(err));
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-      <div className="flex items-center justify-between">
-        <h2 className="text-[14px] font-bold text-slate-900">Password &amp; Security</h2>
-        <button type="button" onClick={() => setOpen((v) => !v)} className="text-[12px] font-semibold text-[#0D9488] hover:text-[#0A2A43]">
-          {open ? "Cancel" : "Change password"}
-        </button>
-      </div>
-      {!open && <p className="mt-3 text-[13px] text-slate-500">Last changed 30 days ago. Keep your account secure with a strong password.</p>}
-      {open && (
-        <form onSubmit={handle} className="mt-4 space-y-3">
-          <div>
-            <label className="nl-label mb-1.5">Current password</label>
-            <input type="password" className="nl-input w-full" value={form.current} onChange={(e) => setForm((f) => ({ ...f, current: e.target.value }))} required />
-          </div>
-          <div>
-            <label className="nl-label mb-1.5">New password</label>
-            <input type="password" className="nl-input w-full" value={form.next} onChange={(e) => setForm((f) => ({ ...f, next: e.target.value }))} required />
-          </div>
-          <div>
-            <label className="nl-label mb-1.5">Confirm new password</label>
-            <input type="password" className="nl-input w-full" value={form.confirm} onChange={(e) => setForm((f) => ({ ...f, confirm: e.target.value }))} required />
-          </div>
-          <button type="submit" disabled={saving} className="flex items-center gap-2 rounded-xl px-5 py-2.5 text-[13px] font-semibold text-white transition hover:opacity-90 disabled:opacity-60 mt-1" style={{ background: "#1B4F8A" }}>
-            {saving ? <><svg className="h-4 w-4 animate-spin" viewBox="0 0 24 24" fill="none"><circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" /><path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z" /></svg>Updating…</> : "Update Password"}
-          </button>
-        </form>
-      )}
-    </div>
-  );
-}
-
-/* ─── Toggle ─── */
 function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) => void }) {
   return (
     <button
@@ -367,15 +332,10 @@ function Toggle({ value, onChange }: { value: boolean; onChange: (v: boolean) =>
       onClick={() => onChange(!value)}
       role="switch"
       aria-checked={value}
-      className={`flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 transition-colors duration-200 ${value ? "border-[#14B8A6] bg-[#14B8A6]" : "border-slate-300 bg-slate-200"}`}
+      className={`flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors duration-200 ${value ? "bg-[#0F766E]" : "bg-slate-200"}`}
     >
       <span className={`h-4 w-4 rounded-full bg-white shadow transition-transform duration-200 ${value ? "translate-x-5" : "translate-x-0.5"}`} />
     </button>
   );
 }
 
-/* ─── Icons ─── */
-function IcoPencil()  { return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M11 2l3 3-9 9H2v-3l9-9z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>; }
-function IcoX()       { return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" /></svg>; }
-function IcoCamera()  { return <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M1 5.5A1.5 1.5 0 012.5 4h1l1-2h7l1 2h1A1.5 1.5 0 0115 5.5v7A1.5 1.5 0 0113.5 14h-11A1.5 1.5 0 011 12.5v-7z" stroke="currentColor" strokeWidth="1.2" /><circle cx="8" cy="9" r="2" stroke="currentColor" strokeWidth="1.2" /></svg>; }
-function IcoLogout()  { return <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden><path d="M10 2H3a1 1 0 00-1 1v10a1 1 0 001 1h7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" /><path d="M7 8h7M11 5.5l2.5 2.5L11 10.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></svg>; }

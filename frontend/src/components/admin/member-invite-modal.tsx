@@ -12,10 +12,13 @@ import { apiError, apiFieldErrors } from "@/lib/api/client";
 import { confirmSendMemberInvite } from "@/lib/admin/dashboard-confirmations";
 import {
   collectInviteUnitNumbers,
-  inviteMemberNameLiveError,
+  inviteMemberDisplayName,
+  inviteMemberFirstNameLiveError,
+  inviteMemberLastNameLiveError,
   validateInviteMemberForm,
   type InviteMemberForm,
 } from "@/lib/admin/invite-member-validation";
+import { composePersonName, splitPersonName } from "@/lib/admin/person-name";
 import { hasFieldErrors, inputClass } from "@/lib/admin/form-validation-utils";
 import { useResidentInviteEmailStep } from "@/lib/admin/use-resident-invite-email-step";
 import { emptyPhoneField, type PhoneFieldState } from "@/lib/phone/format";
@@ -27,7 +30,7 @@ import {
 } from "@/lib/api/property-services";
 import { inviteMemberUnitFieldError } from "@/lib/admin/invite-member-validation";
 
-const EMPTY_FORM: InviteMemberForm = { name: "", email: "", unit: "", units: [] };
+const EMPTY_FORM: InviteMemberForm = { name: "", firstName: "", lastName: "", email: "", unit: "", units: [] };
 
 type InviteField = keyof InviteMemberForm | "phone";
 
@@ -113,10 +116,13 @@ export function MemberInviteModal({
       return;
     }
 
+    const parts = splitPersonName(result.name);
     setForm((f) => ({
       ...EMPTY_FORM,
       email: f.email.trim(),
-      name: result.name,
+      firstName: parts.firstName,
+      lastName: parts.lastName,
+      name: composePersonName(parts.firstName, parts.lastName),
       unit: "",
       units: [],
     }));
@@ -139,7 +145,7 @@ export function MemberInviteModal({
       return;
     }
 
-    const name = form.name.trim();
+    const name = inviteMemberDisplayName(form);
     const email = form.email.trim();
     const result = await confirmSendMemberInvite(name, email);
     if (!result.isConfirmed) return;
@@ -280,25 +286,56 @@ export function MemberInviteModal({
               <p className="text-[12px] text-slate-600">{lookupNotice}</p>
             ) : null}
 
-            <Field label="Full name" required error={inviteMemberNameLiveError(form.name) || (showError("name") ? errors.name : undefined)}>
-              <ClearableInput
-                data-field="name"
-                readOnly={profileLocked}
-                className={inputClass(inviteMemberNameLiveError(form.name) || (showError("name") ? errors.name : undefined))}
-                value={form.name}
-                onBlur={() => {
-                  touch("name");
-                  const next = validateInviteMemberForm(form, phone);
-                  setErrors((prev) => ({ ...prev, name: next.name }));
-                }}
-                onChange={(e) => {
-                  if (profileLocked) return;
-                  clearFieldError("name");
-                  setForm((f) => ({ ...f, name: e.target.value }));
-                }}
-                placeholder="Resident name"
-              />
-            </Field>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="First name" required error={inviteMemberFirstNameLiveError(form.firstName ?? "") || (showError("firstName") ? errors.firstName : undefined)}>
+                <ClearableInput
+                  data-field="firstName"
+                  readOnly={profileLocked}
+                  className={inputClass(inviteMemberFirstNameLiveError(form.firstName ?? "") || (showError("firstName") ? errors.firstName : undefined))}
+                  value={form.firstName ?? ""}
+                  onBlur={() => {
+                    touch("firstName");
+                    const next = validateInviteMemberForm(form, phone);
+                    setErrors((prev) => ({ ...prev, firstName: next.firstName }));
+                  }}
+                  onChange={(e) => {
+                    if (profileLocked) return;
+                    clearFieldError("firstName");
+                    const firstName = e.target.value;
+                    setForm((f) => ({
+                      ...f,
+                      firstName,
+                      name: composePersonName(firstName, f.lastName ?? ""),
+                    }));
+                  }}
+                  placeholder="Sarah"
+                />
+              </Field>
+              <Field label="Last name" required error={inviteMemberLastNameLiveError(form.firstName ?? "", form.lastName ?? "") || (showError("lastName") ? errors.lastName : undefined)}>
+                <ClearableInput
+                  data-field="lastName"
+                  readOnly={profileLocked}
+                  className={inputClass(inviteMemberLastNameLiveError(form.firstName ?? "", form.lastName ?? "") || (showError("lastName") ? errors.lastName : undefined))}
+                  value={form.lastName ?? ""}
+                  onBlur={() => {
+                    touch("lastName");
+                    const next = validateInviteMemberForm(form, phone);
+                    setErrors((prev) => ({ ...prev, lastName: next.lastName }));
+                  }}
+                  onChange={(e) => {
+                    if (profileLocked) return;
+                    clearFieldError("lastName");
+                    const lastName = e.target.value;
+                    setForm((f) => ({
+                      ...f,
+                      lastName,
+                      name: composePersonName(f.firstName ?? "", lastName),
+                    }));
+                  }}
+                  placeholder="Mitchell"
+                />
+              </Field>
+            </div>
 
             <Field label="Phone number" required>
               <AdminPhoneInput

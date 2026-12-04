@@ -89,18 +89,7 @@ api.interceptors.response.use(
   (err) => {
     if (err.response?.status === 401 && typeof window !== "undefined") {
       const pathname = window.location.pathname;
-      const loginPath =
-        pathname.startsWith("/home") ||
-        pathname.startsWith("/notices") ||
-        pathname.startsWith("/feed") ||
-        pathname.startsWith("/messages") ||
-        pathname.startsWith("/wellness") ||
-        pathname.startsWith("/marketplace") ||
-        pathname.startsWith("/property") ||
-        pathname.startsWith("/profile") ||
-        pathname.startsWith("/support")
-          ? "/resident-login"
-          : resolveAdminLoginPath({ pathname });
+      const loginPath = resolveAdminLoginPath({ pathname });
       clearSession();
       window.location.href = preserveMobileReturnQuery(loginPath);
     }
@@ -247,4 +236,15 @@ export function apiError(err: unknown): string {
     }
   }
   return "Something went wrong. Please try again.";
+}
+
+/** The browser gave up while the API was still working, usually on a slow mail send. */
+export function isApiTimeout(err: unknown): boolean {
+  return axios.isAxiosError(err) && (err.code === "ECONNABORTED" || /timeout/i.test(err.message));
+}
+
+/** Approve/reject was sent twice and the first one already finished. */
+export function isReviewAlreadySettled(err: unknown): boolean {
+  const message = apiError(err).toLowerCase();
+  return message.includes("not pending review") || message.includes("not available for a");
 }

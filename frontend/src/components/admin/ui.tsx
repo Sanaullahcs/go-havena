@@ -1,5 +1,5 @@
 import { ClearableInput } from "@/components/admin/clearable-field";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, ChevronsLeft, ChevronsRight } from "lucide-react";
 import { NL } from "@/lib/design-tokens";
@@ -482,63 +482,29 @@ export function DtHead({ cols }: { cols: { label: string; right?: boolean; cente
   );
 }
 
-const DT_ROW_BASE =
-  "group relative border-b border-slate-100/80 last:border-0 transition-[background-color,box-shadow,opacity] duration-200 ease-out";
-const DT_ROW_IDLE_HOVER = "hover:bg-[rgba(10,42,67,0.025)]";
-const DT_ROW_INTERACTIVE =
-  "cursor-pointer hover:bg-[rgba(20,184,166,0.07)] hover:shadow-[inset_3px_0_0_0_rgba(20,184,166,0.7)] active:bg-[rgba(20,184,166,0.11)] focus-visible:outline-none focus-visible:bg-[rgba(20,184,166,0.09)] focus-visible:shadow-[inset_3px_0_0_0_#14B8A6]";
-const DT_STICKY_ACTION =
-  "sticky right-0 z-[1] bg-white shadow-[-10px_0_16px_-12px_rgba(10,42,67,0.14)] group-hover:bg-[rgba(20,184,166,0.07)] group-focus-visible:bg-[rgba(20,184,166,0.09)]";
-
-/** Shared interactive row chrome for custom tables/list cards outside DtRow. */
-export const ADMIN_INTERACTIVE_ROW_CLASS = `${DT_ROW_BASE} ${DT_ROW_INTERACTIVE}`;
-export const ADMIN_INTERACTIVE_LIST_ITEM_CLASS =
-  "group cursor-pointer transition duration-200 hover:bg-[rgba(20,184,166,0.06)] hover:shadow-[inset_3px_0_0_0_rgba(20,184,166,0.7)] focus-visible:outline-none focus-visible:bg-[rgba(20,184,166,0.08)] focus-visible:shadow-[inset_3px_0_0_0_#14B8A6]";
-export const ADMIN_INTERACTIVE_CARD_CLASS =
-  "group cursor-pointer rounded-2xl border border-slate-200 bg-white transition duration-200 hover:border-teal-200/80 hover:bg-[rgba(20,184,166,0.05)] hover:shadow-[0_8px_24px_-18px_rgba(10,42,67,0.35),inset_3px_0_0_0_rgba(20,184,166,0.7)] focus-visible:outline-none focus-visible:border-teal-300 focus-visible:shadow-[inset_3px_0_0_0_#14B8A6]";
-
 export function DtRow({
   children,
   muted = false,
   id,
   className,
   onClick,
-  "aria-label": ariaLabel,
 }: {
   children: ReactNode;
   muted?: boolean;
   id?: string;
   className?: string;
   onClick?: () => void;
-  "aria-label"?: string;
 }) {
-  const interactive = typeof onClick === "function";
-
   return (
     <tr
       id={id}
-      role={interactive ? "button" : undefined}
-      tabIndex={interactive ? 0 : undefined}
-      aria-label={interactive ? ariaLabel : undefined}
-      onClick={interactive ? () => onClick() : undefined}
-      onKeyDown={
-        interactive
-          ? (event: KeyboardEvent<HTMLTableRowElement>) => {
-              if (event.key === "Enter" || event.key === " ") {
-                event.preventDefault();
-                onClick();
-              }
-            }
-          : undefined
-      }
+      onClick={onClick}
       className={[
-        DT_ROW_BASE,
-        muted ? "opacity-60" : "",
-        interactive ? DT_ROW_INTERACTIVE : muted ? "" : DT_ROW_IDLE_HOVER,
+        "group border-b border-slate-100/80 transition-colors last:border-0",
+        muted ? "opacity-60" : "hover:bg-blue-50/30",
+        onClick ? "cursor-pointer" : "",
         className ?? "",
-      ]
-        .filter(Boolean)
-        .join(" ")}
+      ].join(" ")}
     >
       {children}
     </tr>
@@ -554,8 +520,6 @@ export function DtCell({
   nowrap = false,
   muted = false,
   className,
-  onClick,
-  onKeyDown,
 }: {
   children: ReactNode;
   first?: boolean;
@@ -565,13 +529,9 @@ export function DtCell({
   nowrap?: boolean;
   muted?: boolean;
   className?: string;
-  onClick?: (event: MouseEvent<HTMLTableCellElement>) => void;
-  onKeyDown?: (event: KeyboardEvent<HTMLTableCellElement>) => void;
 }) {
   return (
     <td
-      onClick={onClick}
-      onKeyDown={onKeyDown}
       className={[
         "px-4 py-3.5 text-[13px]",
         first ? "pl-5" : "",
@@ -579,36 +539,12 @@ export function DtCell({
         center ? "text-center" : right ? "text-right" : "",
         nowrap ? "whitespace-nowrap" : "",
         muted ? "text-slate-400" : "text-slate-700",
-        last && right ? DT_STICKY_ACTION : "",
+        last && right ? "sticky right-0 z-[1] bg-white group-hover:bg-blue-50/30 shadow-[-8px_0_12px_-8px_rgba(15,23,42,0.12)]" : "",
         className ?? "",
       ].join(" ")}
     >
       {children}
     </td>
-  );
-}
-
-/** Actions column that keeps menus/buttons from triggering row click. */
-export function DtActionsCell({
-  children,
-  className,
-  center = false,
-}: {
-  children: ReactNode;
-  className?: string;
-  center?: boolean;
-}) {
-  return (
-    <DtCell
-      last
-      right={!center}
-      center={center}
-      className={["relative z-10", className ?? ""].filter(Boolean).join(" ")}
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
-      {children}
-    </DtCell>
   );
 }
 

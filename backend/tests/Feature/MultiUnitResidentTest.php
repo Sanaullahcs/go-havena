@@ -165,6 +165,37 @@ class MultiUnitResidentTest extends TestCase
             'status' => UnitAssignmentService::RESIDENT_ACTIVE,
             'source' => 'addon',
         ]);
+
+        $unitId = (int) DB::table('units')
+            ->where('community_id', $community->id)
+            ->where('unit_number', '11')
+            ->value('id');
+        $this->assertDatabaseHas('unit_registration_package_items', [
+            'package_id' => $package->id,
+            'residence_type' => 'homeowner',
+            'occupancy' => 'live_here',
+        ]);
+        $this->assertDatabaseHas('unit_ownerships', [
+            'user_id' => $resident->id,
+            'unit_id' => $unitId,
+            'status' => 'approved',
+            'occupancy' => 'live_here',
+        ]);
+
+        $approved = collect($this->getJson('/api/v1/units/mine')->assertOk()->json('units'))
+            ->firstWhere('unit_number', '11');
+        $this->assertSame('live_here', $approved['occupancy'] ?? null);
+        $this->assertSame('approved', $approved['ownership_status'] ?? null);
+        $this->assertGreaterThan(0, (int) ($approved['ownership_id'] ?? 0));
+
+        DB::table('unit_ownerships')->where('user_id', $resident->id)->where('unit_id', $unitId)->delete();
+        DB::table('unit_registration_package_items')->where('package_id', $package->id)->update(['occupancy' => null]);
+
+        $healed = collect($this->getJson('/api/v1/units/mine')->assertOk()->json('units'))
+            ->firstWhere('unit_number', '11');
+        $this->assertSame('live_here', $healed['occupancy'] ?? null);
+        $this->assertSame('approved', $healed['ownership_status'] ?? null);
+        $this->assertSame('active', $healed['association_status'] ?? null);
     }
 
     public function test_addon_package_reject_only_marks_requested_unit_rejected(): void
@@ -308,6 +339,13 @@ class MultiUnitResidentTest extends TestCase
             'community_id' => $community->id,
             'unit_number_normalized' => '302',
         ]);
+
+        $list = $this->getJson('/api/v1/admin/members?community_id='.$community->id.'&status=invitation_sent')
+            ->assertOk();
+        $row = collect($list->json('data'))->firstWhere('id', $userId);
+        $this->assertNotNull($row);
+        $numbers = collect($row['units'] ?? [])->pluck('unit_number')->sort()->values()->all();
+        $this->assertSame(['301', '302'], $numbers);
     }
 
     public function test_invited_resident_can_add_extra_unit_that_stays_pending(): void
@@ -491,5 +529,143 @@ class MultiUnitResidentTest extends TestCase
             'status' => UnitRegistrationPackageService::STATUS_APPROVED,
             'reviewed_by' => $system->id,
         ]);
+    }
+
+    public function test_pending_signup_unit_is_listed_for_the_resident_and_the_admin(): void
+    {
+        ['community' => $community, 'admin' => $admin] = $this->seedCommunityWithAdmin();
+
+        $resident = User::factory()->create([
+            'role' => 'resident',
+            'status' => 'active',
+            'active_context_community_id' => null,
+        ]);
+        DB::table('profiles')->insert([
+            'user_id' => $resident->id,
+            'display_name' => 'Pending Resident',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        DB::table('community_memberships')->insert([
+            'user_id' => $resident->id,
+            'community_id' => $community->id,
+            'role' => 'member',
+            'status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        app(UnitRegistrationPackageService::class)->submitPackage($resident->id, $community->id, 'initial', [[
+            'unit_number' => 'A-201',
+            'is_new_unit' => true,
+            'residence_type' => 'homeowner',
+            'occupancy' => 'live_here',
+            'utility_bill_url' => '/storage/proofs/utility-a201.jpg',
+            'ownership_proof_url' => '/storage/proofs/own-a201.jpg',
+        ]]);
+
+        Sanctum::actingAs($resident);
+        $mine = $this->getJson('/api/v1/units/mine')->assertOk();
+        $row = collect($mine->json('units'))->firstWhere('unit_number', 'A-201');
+        $this->assertNotNull($row);
+        $this->assertSame('pending', $row['association_status']);
+        $this->assertSame('pending', $row['approval_status']);
+
+        Sanctum::actingAs($admin);
+        $members = $this->getJson('/api/v1/admin/members?community_id='.$community->id.'&status=pending')
+            ->assertOk();
+        $member = collect($members->json('data'))->firstWhere('id', $resident->id);
+        $this->assertNotNull($member);
+        $listed = collect($member['units'] ?? [])->firstWhere('unit_number', 'A-201');
+        $this->assertNotNull($listed);
+        $this->assertSame('pending', $listed['association_status']);
+        $this->assertSame('pending', $listed['approval_status']);
+    }
+
+    public function test_joining_a_unit_that_already_has_a_homeowner_registers_a_tenant(): void
+    {
+        ['community' => $community, 'admin' => $admin] = $this->seedCommunityWithAdmin();
+        $packages = app(UnitRegistrationPackageService::class);
+        $units = app(UnitAssignmentService::class);
+
+        $owner = User::factory()->create(['role' => 'resident', 'status' => 'active']);
+        DB::table('community_memberships')->insert([
+            'user_id' => $owner->id,
+            'community_id' => $community->id,
+            'role' => 'member',
+            'status' => 'approved',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        $ownerPackage = $packages->submitPackage($owner->id, $community->id, 'initial', [[
+            'unit_number' => '300',
+            'is_new_unit' => true,
+            'residence_type' => 'homeowner',
+            'occupancy' => 'rented',
+            'utility_bill_url' => '/storage/proofs/utility-300.jpg',
+        ]]);
+        $packages->approvePackage((int) $ownerPackage->id, $admin->id);
+
+        $this->assertDatabaseHas('unit_ownerships', [
+            'user_id' => $owner->id,
+            'occupancy' => 'rented',
+            'status' => 'approved',
+        ]);
+
+        $joiner = User::factory()->create(['role' => 'resident', 'status' => 'active']);
+        DB::table('community_memberships')->insert([
+            'user_id' => $joiner->id,
+            'community_id' => $community->id,
+            'role' => 'member',
+            'status' => 'pending',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+
+        Sanctum::actingAs($joiner);
+        $catalog = $this->getJson("/api/v1/communities/{$community->id}/units")->assertOk();
+        $listed = collect($catalog->json('data'))->firstWhere('unit_number', '300');
+        $this->assertNotNull($listed);
+        $this->assertTrue($listed['has_homeowner']);
+
+        Sanctum::actingAs($owner);
+        $ownerCatalog = $this->getJson("/api/v1/communities/{$community->id}/units")->assertOk();
+        $ownerRow = collect($ownerCatalog->json('data'))->firstWhere('unit_number', '300');
+        $this->assertFalse($ownerRow['has_homeowner']);
+
+        $joinPackage = $packages->submitPackage($joiner->id, $community->id, 'initial', [[
+            'unit_number' => '300',
+            'is_new_unit' => false,
+            'residence_type' => 'homeowner',
+            'occupancy' => 'live_here',
+            'utility_bill_url' => '/storage/proofs/utility-300-joiner.jpg',
+        ]]);
+
+        $this->assertDatabaseHas('unit_registration_package_items', [
+            'package_id' => $joinPackage->id,
+            'unit_number' => '300',
+            'residence_type' => 'tenant',
+            'occupancy' => null,
+        ]);
+
+        $packages->approvePackage((int) $joinPackage->id, $admin->id);
+
+        $unitId = (int) DB::table('units')
+            ->where('community_id', $community->id)
+            ->where('unit_number', '300')
+            ->value('id');
+
+        $this->assertDatabaseHas('unit_residents', [
+            'unit_id' => $unitId,
+            'user_id' => $joiner->id,
+            'status' => 'active',
+        ]);
+        $this->assertDatabaseMissing('unit_ownerships', [
+            'unit_id' => $unitId,
+            'user_id' => $joiner->id,
+        ]);
+        $this->assertSame(1, DB::table('unit_ownerships')->where('unit_id', $unitId)->where('status', 'approved')->count());
+        $this->assertSame(1, $units->activeUnitCountForUser($joiner->id, $community->id));
     }
 }

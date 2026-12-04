@@ -9,6 +9,7 @@ import { HOME_SECTION_CARD_LIMIT } from "../constants/home-sections.js";
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const {
   isNoticeExpiredForHome,
+  isPastUndatedNoticeForHome,
   isCarouselNotice,
   isEventStartPassed,
 } = await import(pathToFileURL(join(root, "utils/notice-home-expiry.js")).href);
@@ -18,6 +19,7 @@ function pickNeighborhoodCarousel(notices, limit = HOME_SECTION_CARD_LIMIT) {
   return [...notices]
     .filter(isCarouselNotice)
     .filter((n) => !isNoticeExpiredForHome(n))
+    .filter((n) => !isPastUndatedNoticeForHome(n))
     .sort((a, b) => {
       const aAlert = a.isAlert || a.category === "emergency" ? 1 : 0;
       const bAlert = b.isAlert || b.category === "emergency" ? 1 : 0;
@@ -215,10 +217,18 @@ const carousel = pickNeighborhoodCarousel([
     category: "general",
     title: "Unpinned notice",
     isPinned: false,
+    publishedAt: new Date().toISOString(),
+  },
+  {
+    id: 6,
+    category: "general",
+    title: "Published yesterday",
+    publishedAt: new Date(Date.now() - 36 * 60 * 60 * 1000).toISOString(),
   },
 ]);
 
 assert("carousel excludes expired scheduled notice", carousel.every((n) => n.id !== 2));
+assert("carousel excludes undated notice published on a past day", carousel.every((n) => n.id !== 6));
 assert("carousel excludes events", carousel.every((n) => n.id !== 3));
 assert("carousel keeps unscheduled notice", carousel.some((n) => n.id === 1));
 assert("isCarouselNotice rejects events", !isCarouselNotice({ category: "event", isEvent: true }));

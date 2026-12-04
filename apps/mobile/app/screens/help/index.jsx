@@ -42,7 +42,7 @@ function HelpCard({ post, onPress, t }) {
         <View style={styles.cardBody}>
           <View style={styles.cardHeader}>
             <View style={styles.authorBlock}>
-              <UserAvatar source={post.user?.avatar} name={authorName} size={sw(40)} />
+              <UserAvatar source={post.user?.avatar} userId={post.user?.id ?? post.user_id} name={authorName} size={sw(40)} />
               <View style={styles.authorCopy}>
                 <Text style={styles.authorName} numberOfLines={1}>
                   {authorName}

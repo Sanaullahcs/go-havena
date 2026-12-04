@@ -37,20 +37,23 @@ class AdminUserController extends Controller
         $validated = $request->validate([
             'type' => ['required', 'string', Rule::in(['community_admin', 'resident'])],
             'name' => [
-                Rule::requiredIf(fn () => $request->input('type') === 'resident'),
+                Rule::requiredIf(fn () => $request->input('type') === 'resident'
+                    && ! ($request->filled('first_name') && $request->filled('last_name'))),
                 'nullable',
                 'string',
                 'max:100',
             ],
             'first_name' => [
-                Rule::requiredIf(fn () => $request->input('type') === 'community_admin'),
+                Rule::requiredIf(fn () => $request->input('type') === 'community_admin'
+                    || ($request->input('type') === 'resident' && ! $request->filled('name'))),
                 'nullable',
                 'string',
                 'min:1',
                 'max:50',
             ],
             'last_name' => [
-                Rule::requiredIf(fn () => $request->input('type') === 'community_admin'),
+                Rule::requiredIf(fn () => $request->input('type') === 'community_admin'
+                    || ($request->input('type') === 'resident' && ! $request->filled('name'))),
                 'nullable',
                 'string',
                 'min:1',
@@ -110,11 +113,12 @@ class AdminUserController extends Controller
         }
         $displayName = trim($validated['name'] ?? '') ?: 'Neighbor';
         $nameParts = null;
-        if ($validated['type'] === 'community_admin') {
+        $hasNameParts = filled($validated['first_name'] ?? null) && filled($validated['last_name'] ?? null);
+        if ($validated['type'] === 'community_admin' || $hasNameParts) {
             $nameParts = PersonName::fromParts(
                 (string) ($validated['first_name'] ?? ''),
                 (string) ($validated['last_name'] ?? ''),
-                50,
+                $validated['type'] === 'community_admin' ? 50 : 100,
             );
             $displayName = $nameParts['display_name'];
         }
@@ -125,7 +129,7 @@ class AdminUserController extends Controller
                 return $this->createCommunityAdmin($validated, $phone, $region, $displayName, $nameParts);
             }
 
-            return $this->createResident($validated, $phone, $region, $displayName, $restorableUser, $actor);
+            return $this->createResident($validated, $phone, $region, $displayName, $restorableUser, $actor, $nameParts);
         });
 
         ActivityLogService::user(
@@ -271,6 +275,9 @@ class AdminUserController extends Controller
         ]);
     }
 
+    /**
+     * @param  array{first_name: string, last_name: string, display_name: string}|null  $nameParts
+     */
     private function createResident(
         array $validated,
         ?string $phone,
@@ -278,6 +285,7 @@ class AdminUserController extends Controller
         string $displayName,
         ?User $restorableUser,
         User $actor,
+        ?array $nameParts = null,
     ): array {
         $community = Community::query()
             ->where('id', $validated['community_id'])
@@ -306,6 +314,7 @@ class AdminUserController extends Controller
                 $community,
                 $actor,
                 $unitNumber,
+                $nameParts,
             );
         }
 
@@ -320,9 +329,15 @@ class AdminUserController extends Controller
             'member',
         );
 
+        $profileUpdate = ['region_id' => $region->id, 'updated_at' => now()];
+        if ($nameParts) {
+            $profileUpdate['first_name'] = $nameParts['first_name'];
+            $profileUpdate['last_name'] = $nameParts['last_name'];
+            $profileUpdate['display_name'] = $nameParts['display_name'];
+        }
         DB::table('profiles')
             ->where('user_id', $sent['id'])
-            ->update(['region_id' => $region->id, 'updated_at' => now()]);
+            ->update($profileUpdate);
 
         $user = User::query()->findOrFail($sent['id']);
 
@@ -337,6 +352,9 @@ class AdminUserController extends Controller
         ];
     }
 
+    /**
+     * @param  array{first_name: string, last_name: string, display_name: string}|null  $nameParts
+     */
     private function restoreAndInviteResident(
         User $user,
         array $validated,
@@ -346,6 +364,7 @@ class AdminUserController extends Controller
         Community $community,
         User $actor,
         string $unitNumber,
+        ?array $nameParts = null,
     ): array {
         if ($user->trashed()) {
             $user->restore();
@@ -372,10 +391,12 @@ class AdminUserController extends Controller
 
         Profile::query()->updateOrCreate(
             ['user_id' => $user->id],
-            [
-                'display_name' => $displayName,
+            array_filter([
+                'display_name' => $nameParts['display_name'] ?? $displayName,
+                'first_name' => $nameParts['first_name'] ?? null,
+                'last_name' => $nameParts['last_name'] ?? null,
                 'region_id' => $region->id,
-            ],
+            ], fn ($value) => $value !== null),
         );
 
         $sent = app(ResidentInviteService::class)->inviteExisting(

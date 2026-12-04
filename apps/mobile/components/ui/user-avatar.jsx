@@ -3,7 +3,8 @@ import { useEffect, useState } from "react";
 import { UserRound } from "lucide-react-native";
 import CrispImage from "./crisp-image";
 import { Fonts } from "../../constants/font";
-import { getProfileInitial, resolveMediaUrl } from "../../utils/profile-display";
+import { useSessionUser } from "../../hooks/use-session-user";
+import { getProfileInitial, liveAvatarSource, resolveMediaUrl } from "../../utils/profile-display";
 
 /**
  * Circular avatar — remote image when provided, otherwise first letter of name.
@@ -11,17 +12,19 @@ import { getProfileInitial, resolveMediaUrl } from "../../utils/profile-display"
  */
 export default function UserAvatar({
   source,
+  userId,
   name = "",
   size = 40,
   style,
   useIconPlaceholder = false,
 }) {
+  const sessionUser = useSessionUser();
   const [failed, setFailed] = useState(false);
   const rawUri =
     typeof source === "string"
       ? source
       : source?.uri ?? null;
-  const uri = resolveMediaUrl(rawUri);
+  const uri = resolveMediaUrl(liveAvatarSource(sessionUser, userId, resolveMediaUrl(rawUri)));
 
   useEffect(() => {
     setFailed(false);

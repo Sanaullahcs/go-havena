@@ -20,6 +20,7 @@ import {
 import { resolveAdminPortalRedirect } from "@/lib/auth/admin-routes";
 import { adminFeatureForPath, isResidentFeatureEnabled } from "@/lib/resident-features";
 import { fetchMe, meToSessionUser } from "@/lib/api/profile";
+import { fetchLandlordAccess } from "@/lib/api/landlord";
 import { switchToAdminMode } from "@/lib/auth/resident-mode";
 import { AdminSidebar } from "@/components/admin/sidebar";
 import { AdminTopBar } from "@/components/admin/top-bar";
@@ -74,6 +75,8 @@ const PAGE_TITLES: Record<string, string> = {
   "/admin/support-complaints": "Complaints & Support",
   "/admin/agreements": "Documents & Agreements",
   "/admin/units": "Units",
+  "/admin/unit-requests": "Unit Requests",
+  "/admin/landlord-ownership": "Landlord Claims",
   "/admin/services": "Services",
   "/admin/local-essentials": "Local Essentials",
   "/admin/service-bills": "Service Bills",
@@ -195,7 +198,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (!isCommunityAdminUser(user)) {
       setChecked(true);
       setOnboardingOnly(false);
-      router.replace(user?.role === "resident" || user?.role === "guest" ? "/home" : "/login");
+        if (user?.role === "resident" || user?.role === "guest") {
+          try {
+            const access = await fetchLandlordAccess(
+              user.community_id ?? user.active_context_community_id ?? undefined,
+            );
+            router.replace(access.landlord_dashboard ? "/landlord/dashboard" : "/home");
+          } catch {
+            router.replace("/home");
+          }
+          return;
+        }
+      router.replace("/login");
       return;
     }
 

@@ -22,6 +22,7 @@ import { resolveAdminNotificationHref } from "@/lib/notifications/resolve-admin-
 import { notificationPreviewText } from "@/lib/notifications/notification-preview";
 import { subscribeForegroundNotification } from "@/lib/notifications/foreground-notification-events";
 import { NL } from "@/lib/design-tokens";
+import { formatConversationTime } from "@/lib/admin/message-time";
 
 export type AppNotification = {
   id: number;
@@ -40,7 +41,7 @@ function dbRowToNote(row: Record<string, unknown>): AppNotification {
     type: (row.type as AppNotification["type"]) ?? "info",
     title: row.title as string,
     body: row.body as string | undefined,
-    time: (row.created_at as string) ?? (row.time as string) ?? "",
+    time: formatConversationTime((row.created_at as string) ?? (row.time as string)) || ((row.time as string) ?? ""),
     read: !!row.read_at || !!row.read,
     actionUrl: row.action_url as string | undefined,
     noticeCategory: (row.notice_category as string | undefined) ?? null,
@@ -82,11 +83,13 @@ export function NotificationBell({
   notifications: init,
   accentColor = NL.brandPrimary,
   viewAllHref,
+  propertyOnly = false,
   resolveHref = resolveAdminNotificationHref,
 }: {
   notifications?: AppNotification[];
   accentColor?: string;
   viewAllHref?: string;
+  propertyOnly?: boolean;
   resolveHref?: (
     actionUrl?: string | null,
     type?: AppNotification["type"],
@@ -110,7 +113,7 @@ export function NotificationBell({
       return;
     }
     loadingRef.current = true;
-    fetchNotifications()
+    fetchNotifications(propertyOnly ? { property_only: true, per_page: 10 } : undefined)
       .then((data) => {
         const rows = data?.data;
         if (!Array.isArray(rows)) return;
@@ -129,7 +132,7 @@ export function NotificationBell({
           load();
         }
       });
-  }, [keepSeedWhenEmpty]);
+  }, [keepSeedWhenEmpty, propertyOnly]);
 
   useEffect(() => {
     load();
@@ -194,7 +197,7 @@ export function NotificationBell({
     if (!result.isConfirmed) return;
     setNotes((prev) => prev.map((n) => ({ ...n, read: true })));
     setUnreadCount(0);
-    markAllRead()
+    markAllRead(propertyOnly)
       .then(() => emitNotificationsRefresh())
       .catch(() => {});
   };
